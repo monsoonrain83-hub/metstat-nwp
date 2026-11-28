@@ -1,7 +1,7 @@
 {
- "time": "2026-11-28T22:52Z",
+ "time": "2026-11-28T23:52Z",
  "states": {
-  "Iran": 87,
+  "Iran": 92,
   "Iraq": -1,
   "Turkey": 82,
   "Azerbaijan": 0,
@@ -23,8 +23,8 @@
   "Jordan": 0,
   "Yemen": 0
  },
- "metar": 239,
- "synop": 212,
+ "metar": 234,
+ "synop": 217,
  "synop_unmatched": 5878,
  "unmatched_wmo": {
   "17015": 51,
