@@ -4,9 +4,9 @@
   "source_domain": "cmc_gem_gdps_15km",
   "source": "Open-Meteo data_spatial / model owner",
   "license": "CC BY 4.0; attribution Open-Meteo and originating NWP center",
-  "generated_at_utc": "2026-11-28T21:45:18Z",
-  "init_utc": "2026-11-28T12:00:00Z",
-  "valid_utc": "2026-11-29T12:00:00Z",
+  "generated_at_utc": "2026-11-29T10:25:59Z",
+  "init_utc": "2026-11-29T00:00:00Z",
+  "valid_utc": "2026-11-30T00:00:00Z",
   "projection": "EPSG:4326 equirectangular",
   "bbox_wgs84": [
     -180.0,
@@ -21,10 +21,10 @@
       "file": "gem/t2m.webp",
       "variable": "temperature_2m",
       "units": "°C",
-      "sha256": "e2d0e4d3516bb8799626eb2efb3123f086a641dd5b7dd7eadb1d90fb553b1872",
+      "sha256": "82334b85c9ccdc71d3968134b9c8149e88f227a9d647b545ce2951b2feabc9f2",
       "logical_model": "gem",
-      "init_utc": "2026-11-28T12:00:00Z",
-      "valid_utc": "2026-11-29T12:00:00Z",
+      "init_utc": "2026-11-29T00:00:00Z",
+      "valid_utc": "2026-11-30T00:00:00Z",
       "lead_hours": 24,
       "source_grid_bbox_centers_wgs84": [
         -180,
@@ -50,17 +50,17 @@
       "width": 2400,
       "height": 1201,
       "finite_fraction": 1.0,
-      "min": -45.0,
-      "max": 41.3
+      "min": -44.45,
+      "max": 36.4
     },
     "mslp": {
       "file": "gem/mslp.webp",
       "variable": "pressure_msl",
       "units": "hPa",
-      "sha256": "5c5766f7e01e294bfacdce2d846812be0c7d6511147c292082618f952964fb49",
+      "sha256": "20b145455facdc1e67a62f258510ada4ed478ad8344de7f5a690abd80485f5da",
       "logical_model": "gem",
-      "init_utc": "2026-11-28T12:00:00Z",
-      "valid_utc": "2026-11-29T12:00:00Z",
+      "init_utc": "2026-11-29T00:00:00Z",
+      "valid_utc": "2026-11-30T00:00:00Z",
       "lead_hours": 24,
       "source_grid_bbox_centers_wgs84": [
         -180,
@@ -86,8 +86,8 @@
       "width": 2400,
       "height": 1201,
       "finite_fraction": 1.0,
-      "min": 954.5,
-      "max": 1045.2
+      "min": 943.8,
+      "max": 1062.8
     }
   },
   "full_globe": true,
