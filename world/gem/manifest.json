@@ -4,9 +4,9 @@
   "source_domain": "cmc_gem_gdps_15km",
   "source": "Open-Meteo data_spatial / model owner",
   "license": "CC BY 4.0; attribution Open-Meteo and originating NWP center",
-  "generated_at_utc": "2026-11-29T21:46:33Z",
-  "init_utc": "2026-11-29T12:00:00Z",
-  "valid_utc": "2026-11-30T12:00:00Z",
+  "generated_at_utc": "2026-11-30T11:37:56Z",
+  "init_utc": "2026-11-30T00:00:00Z",
+  "valid_utc": "2026-12-01T00:00:00Z",
   "projection": "EPSG:4326 equirectangular",
   "bbox_wgs84": [
     -180.0,
@@ -21,10 +21,10 @@
       "file": "gem/t2m.webp",
       "variable": "temperature_2m",
       "units": "°C",
-      "sha256": "f9f9fde322c80528596dccc40fcb510a4afdc81c6dafa6abd1773328a0d762f4",
+      "sha256": "eaaf2101baa34e7f1fa7b55aa1f2d9b06c611ee7e6ee77797413c9038dbcd3b8",
       "logical_model": "gem",
-      "init_utc": "2026-11-29T12:00:00Z",
-      "valid_utc": "2026-11-30T12:00:00Z",
+      "init_utc": "2026-11-30T00:00:00Z",
+      "valid_utc": "2026-12-01T00:00:00Z",
       "lead_hours": 24,
       "source_grid_bbox_centers_wgs84": [
         -180,
@@ -50,17 +50,17 @@
       "width": 2400,
       "height": 1201,
       "finite_fraction": 1.0,
-      "min": -44.45,
-      "max": 42.1
+      "min": -45.45,
+      "max": 37.85
     },
     "mslp": {
       "file": "gem/mslp.webp",
       "variable": "pressure_msl",
       "units": "hPa",
-      "sha256": "e43bf39aa1202cb692073dc2c466d6ed30cc61adae8dbf9924f4ef35d511c501",
+      "sha256": "092720f0387688029bbe9cf0bd38bbb0ddbcd369153a6933ed0743b2b50be158",
       "logical_model": "gem",
-      "init_utc": "2026-11-29T12:00:00Z",
-      "valid_utc": "2026-11-30T12:00:00Z",
+      "init_utc": "2026-11-30T00:00:00Z",
+      "valid_utc": "2026-12-01T00:00:00Z",
       "lead_hours": 24,
       "source_grid_bbox_centers_wgs84": [
         -180,
@@ -86,8 +86,8 @@
       "width": 2400,
       "height": 1201,
       "finite_fraction": 1.0,
-      "min": 941.2,
-      "max": 1044.3
+      "min": 944.7,
+      "max": 1062.7
     }
   },
   "full_globe": true,
