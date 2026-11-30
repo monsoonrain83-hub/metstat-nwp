@@ -49,5 +49,5 @@ jobs:
       - name: Publish only after explicit dispatch and successful acquisition
         if: github.event_name == 'workflow_dispatch' && inputs.publish
         env:
-          NWP_UPLOAD_KEY: ${{ secrets.NWP_UPLOAD_KEY }}
+          NWP_UPLOAD_KEY: ${{ secrets.MX_KEY }}
         run: python global_new_models.py --registry global_models_v1.json --model "${{ matrix.model }}" --out "publish/${{ matrix.model }}" --publish
