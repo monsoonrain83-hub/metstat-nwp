@@ -18255,3 +18255,759 @@ date,id,wmo,icao,name,rr24,rr24_src,tmax,tmax_src,tmin,tmin_src,wmax_ms,wmax_src
 2026-11-29,UZSB,,UZSB,Bukhara Arpt,,,15,obs-hourly,4,obs-hourly,7.2,obs,48
 2026-11-29,UZSK,,UZSK,Karshi Arpt,,,17,obs-hourly,7,obs-hourly,4.1,obs,48
 2026-11-29,UZTP,,UZTP,Tashkent-Khumo Intl,,,12,obs-hourly,3,obs-hourly,4.6,obs,48
+2026-11-30,17020,17020,,Bartin,,,13.2,synop-sec3,6.2,synop-sec3,6.7,obs,24
+2026-11-30,17022,17022,LTAS,Zonguldak/Çaycuma Arpt,,,10.5,synop-sec3,5.1,synop-sec3,11.8,obs,33
+2026-11-30,17024,17024,,Inebolu,41.4,synop-7RRRR,8.6,synop-sec3,3.0,synop-sec3,4.1,obs,24
+2026-11-30,17026,17026,,Sinop,,,10.4,synop-sec3,5.9,synop-sec3,10.3,obs,24
+2026-11-30,17030,17030,,Samsun,1.7,synop-7RRRR,10.7,synop-sec3,5.6,synop-sec3,3.1,obs,24
+2026-11-30,17033,17033,,Ordu,1.6,synop-7RRRR,12.9,synop-sec3,8.2,synop-sec3,2.6,obs,24
+2026-11-30,17034,17034,,Giresun,19.4,synop-7RRRR,11.7,synop-sec3,8.9,synop-sec3,4.6,obs,24
+2026-11-30,17040,17040,,Rize,40.1,synop-7RRRR,15.9,synop-sec3,9.5,synop-sec3,2.6,obs,24
+2026-11-30,17042,17042,,Hopa,67.4,synop-7RRRR,15.9,synop-sec3,9.5,synop-sec3,2.6,obs,24
+2026-11-30,17045,17045,,Artvin,4.2,synop-7RRRR,11.0,synop-sec3,6.9,synop-sec3,3.1,obs,24
+2026-11-30,17046,17046,,Ardahan,9.0,synop-7RRRR,1.7,synop-sec3,-2.1,synop-sec3,1.0,obs,24
+2026-11-30,17050,17050,,Edirne,,,1.8,synop-sec3,-0.2,synop-sec3,6.2,obs,24
+2026-11-30,17052,17052,,Kirklareli,,,4.1,synop-sec3,-0.8,synop-sec3,12.9,obs,24
+2026-11-30,17056,17056,,Tekirdag,,,8.3,synop-sec3,5.2,synop-sec3,15.9,obs,24
+2026-11-30,17059,17059,,Kumkoy,7.8,synop-7RRRR,10.0,synop-sec3,7.0,synop-sec3,19.5,obs,24
+2026-11-30,17061,17061,,Sariyer,10.5,synop-7RRRR,9.4,synop-sec3,6.1,synop-sec3,15.4,obs,24
+2026-11-30,17064,17064,,Istanbul Bolge (Kartal),4.7,synop-7RRRR,10.1,synop-sec3,6.4,synop-sec3,1.5,obs,24
+2026-11-30,17068,17068,,Cengiztopel,8.4,synop-7RRRR,11.0,synop-sec3,6.9,synop-sec3,6.2,obs,8
+2026-11-30,17069,17069,,Adapazari,2.2,synop-7RRRR,11.6,synop-sec3,7.6,synop-sec3,4.6,obs,24
+2026-11-30,17070,17070,,Bolu,0.6,synop-7RRRR,9.3,synop-sec3,2.6,synop-sec3,2.1,obs,24
+2026-11-30,17072,17072,,Duzce,,,11.3,synop-sec3,6.0,synop-sec3,2.6,obs,24
+2026-11-30,17080,17080,,Cankiri,,,13.7,synop-sec3,5.6,synop-sec3,3.1,obs,24
+2026-11-30,17084,17084,,Corum,,,11.0,synop-sec3,3.3,synop-sec3,3.6,obs,24
+2026-11-30,17085,17085,,Amasya,,,12.6,synop-sec3,6.2,synop-sec3,2.6,obs,24
+2026-11-30,17086,17086,LTAW,Tokat Arpt,,,10.9,synop-sec3,4.7,synop-sec3,7.2,obs,34
+2026-11-30,17088,17088,,Gumushane,0.7,synop-7RRRR,12.5,synop-sec3,3.0,synop-sec3,3.1,obs,24
+2026-11-30,17089,17089,,Bayburt,7.4,synop-7RRRR,7.5,synop-sec3,1.0,synop-sec3,1.5,obs,24
+2026-11-30,17090,17090,LTAR,Sivas,,,8,obs-hourly,-1,obs-hourly,6.2,obs,26
+2026-11-30,17095,17095,,Erzurum Bolge,11.3,synop-7RRRR,6.9,synop-sec3,-0.3,synop-sec3,1.0,obs,24
+2026-11-30,17098,17098,LTCF,Kars/Harakani Arpt,13.0,synop-7RRRR,5.4,synop-sec3,-0.2,synop-sec3,4.1,obs,32
+2026-11-30,17099,17099,LTCO,Ağrı Arpt,17.6,synop-7RRRR,7.8,synop-sec3,0.9,synop-sec3,1.5,obs,32
+2026-11-30,17100,17100,,Igdir,1.4,synop-7RRRR,7.5,synop-sec3,3.1,synop-sec3,0.0,obs,24
+2026-11-30,17120,17120,,Bilecik,0.1,synop-7RRRR,9.1,synop-sec3,4.2,synop-sec3,2.6,obs,24
+2026-11-30,17127,17127,LTAE,Murted ),,,14.1,synop-sec3,1.2,synop-sec3,4.6,obs,8
+2026-11-30,17130,17130,,Ankara/Central,,,13.3,synop-sec3,4.7,synop-sec3,5.1,obs,24
+2026-11-30,17135,17135,,Kirikkale,,,12.3,synop-sec3,4.4,synop-sec3,5.1,obs,24
+2026-11-30,17140,17140,,Yozgat,,,9.9,synop-sec3,0.0,synop-sec3,3.6,obs,24
+2026-11-30,17145,17145,LTFD,Balikesir/Seyit Arpt,,,13,obs-hourly,8,obs-hourly,21.1,obs,24
+2026-11-30,17155,17155,,Kutahya,,,8.5,synop-sec3,2.9,synop-sec3,3.6,obs,24
+2026-11-30,17160,17160,,Kirsehir,,,14.6,synop-sec3,4.2,synop-sec3,5.1,obs,24
+2026-11-30,17165,17165,,Tunceli,19.3,synop-7RRRR,6.7,synop-sec3,4.6,synop-sec3,3.1,obs,24
+2026-11-30,17175,17175,,Ayvalik,,,15.0,synop-sec3,9.3,synop-sec3,14.4,obs,24
+2026-11-30,17180,17180,,Dikili,,,17.4,synop-sec3,9.7,synop-sec3,5.1,obs,24
+2026-11-30,17186,17186,,Manisa,,,15.9,synop-sec3,9.3,synop-sec3,3.6,obs,24
+2026-11-30,17188,17188,LTBO,Uşak Arpt,,,,,,,17.0,obs,7
+2026-11-30,17191,17191,,Cihanbeyli,,,13.3,synop-sec3,2.9,synop-sec3,6.2,obs,24
+2026-11-30,17192,17192,,Aksaray,,,11.3,synop-sec3,4.2,synop-sec3,3.1,obs,24
+2026-11-30,17193,17193,,Nevsehir,0.3,synop-7RRRR,9.9,synop-sec3,2.8,synop-sec3,2.1,obs,24
+2026-11-30,17195,17195,LTAU,Kayseri Intl,,,11.5,synop-sec3,1.3,synop-sec3,5.7,obs,56
+2026-11-30,17200,17200,LTAT,Malatya Arpt,18.4,synop-7RRRR,5.2,synop-sec3,5.1,synop-sec3,2.6,obs,58
+2026-11-30,17204,17204,,Mus,24.0,synop-7RRRR,4.6,synop-sec3,2.2,synop-sec3,1.0,obs,24
+2026-11-30,17210,17210,,Siirt,27.3,synop-7RRRR,10.4,synop-sec3,8.3,synop-sec3,2.6,obs,24
+2026-11-30,17220,17220,,Izmir/Guzelyali,,,17.6,synop-sec3,10.3,synop-sec3,6.7,obs,24
+2026-11-30,17221,17221,,Cesme,,,18.3,synop-sec3,10.6,synop-sec3,12.9,obs,24
+2026-11-30,17234,17234,LTBD,Aydin/Çıldır Arpt,,,20.4,synop-sec3,10.5,synop-sec3,6.7,obs,48
+2026-11-30,17237,17237,,Denizli,,,17.9,synop-sec3,7.2,synop-sec3,2.1,obs,24
+2026-11-30,17238,17238,,Burdur,,,15.2,synop-sec3,4.4,synop-sec3,1.5,obs,24
+2026-11-30,17239,17239,,Aksehir,,,11.9,synop-sec3,4.4,synop-sec3,1.0,obs,24
+2026-11-30,17246,17246,,Karaman,,,14.4,synop-sec3,3.7,synop-sec3,2.1,obs,24
+2026-11-30,17248,17248,,Eregli/Konya,,,12.7,synop-sec3,1.2,synop-sec3,2.1,obs,24
+2026-11-30,17250,17250,,Nigde,,,12.4,synop-sec3,2.1,synop-sec3,5.1,obs,24
+2026-11-30,17260,17260,LTAJ,Gaziantep Arpt,17.8,synop-7RRRR,10.6,synop-sec3,9.2,synop-sec3,6.7,obs,60
+2026-11-30,17262,17262,,Kilis,14.0,synop-7RRRR,11.2,synop-sec3,8.1,synop-sec3,4.6,obs,24
+2026-11-30,17270,17270,,Sanliurfa,35.6,synop-7RRRR,11.2,synop-sec3,10.7,synop-sec3,3.1,obs,24
+2026-11-30,17285,17285,,Hakkari,33.6,synop-7RRRR,5.4,synop-sec3,0.2,synop-sec3,2.6,obs,24
+2026-11-30,17292,17292,,Mugla,,,18.4,synop-sec3,6.4,synop-sec3,3.1,obs,24
+2026-11-30,17296,17296,,Fethiye,,,22.7,synop-sec3,11.7,synop-sec3,1.5,obs,24
+2026-11-30,17297,17297,,Datca,18.1,synop-7RRRR,20.9,synop-sec3,13.6,synop-sec3,10.3,obs,24
+2026-11-30,17298,17298,,Marmaris,,,21.9,synop-sec3,11.7,synop-sec3,2.6,obs,24
+2026-11-30,17302,17302,,Antalya-Bolge,,,24.1,synop-sec3,14.5,synop-sec3,2.1,obs,24
+2026-11-30,17310,17310,,Alanya,,,23.8,synop-sec3,16.6,synop-sec3,1.5,obs,24
+2026-11-30,17320,17320,,Anamur,,,22.8,synop-sec3,13.0,synop-sec3,12.9,obs,24
+2026-11-30,17330,17330,,Silifke,,,21.3,synop-sec3,13.5,synop-sec3,3.1,obs,24
+2026-11-30,17340,17340,,Mersin,,,20.5,synop-sec3,12.5,synop-sec3,4.1,obs,24
+2026-11-30,17355,17355,,Osmaniye,0.4,synop-7RRRR,19.2,synop-sec3,7.6,synop-sec3,9.8,obs,24
+2026-11-30,17375,17375,,Finike,16.6,synop-7RRRR,24.3,synop-sec3,13.5,synop-sec3,2.1,obs,24
+2026-11-30,17380,17380,,Kas,2.1,synop-7RRRR,23.1,synop-sec3,14.3,synop-sec3,6.2,obs,24
+2026-11-30,28764,28764,,Presnogorkovka,,,-8.0,synop-sec3,-16.1,synop-sec3,5.0,obs,8
+2026-11-30,28766,28766,,Blagoveshchenka,,,-7.8,synop-sec3,-16.2,synop-sec3,4.0,obs,8
+2026-11-30,28843,28843,,Komsomolec,,,-8.6,synop-sec3,-11.7,synop-sec3,3.0,obs,8
+2026-11-30,28863,28863,,Maryevka,,,-7.4,synop-sec3,-14.3,synop-sec3,3.0,obs,8
+2026-11-30,28867,28867,,Sarykol,,,-7.3,synop-sec3,-15.5,synop-sec3,2.0,obs,8
+2026-11-30,28873,28873,,Krasnoarmejsk,,,-8.0,synop-sec3,-15.3,synop-sec3,7.0,obs,8
+2026-11-30,28879,28879,,Kokshetay,,,-6.6,synop-sec3,-12.7,synop-sec3,6.0,obs,8
+2026-11-30,28948,28948,,Georgiyevka,,,-7.4,synop-sec3,-17.1,synop-sec3,3.0,obs,8
+2026-11-30,28966,28966,,Ruzaevka,,,-5.8,synop-sec3,-17.1,synop-sec3,2.0,obs,8
+2026-11-30,28978,28978,,Balkasino,,,-8.1,synop-sec3,-15.1,synop-sec3,4.0,obs,8
+2026-11-30,28984,28984,,Sucinsk,,,-8.0,synop-sec3,-15.3,synop-sec3,2.0,obs,8
+2026-11-30,28993,28993,,Golubovka,,,-7.0,synop-sec3,-14.1,synop-sec3,6.0,obs,8
+2026-11-30,29802,29802,,Mikhailovka,,,-7.0,synop-sec3,-17.2,synop-sec3,4.0,obs,8
+2026-11-30,29807,29807,,Ertis,,,-6.6,synop-sec3,-16.1,synop-sec3,5.0,obs,8
+2026-11-30,29906,29906,,Uspenka,,,-4.8,synop-sec3,-13.8,synop-sec3,5.0,obs,8
+2026-11-30,34394,34394,,Dzhambala South,,,-4.6,synop-sec3,-13.8,synop-sec3,6.0,obs,8
+2026-11-30,34398,34398,,Zhalpaktal,,,-1.5,synop-sec3,-9.6,synop-sec3,4.0,obs,8
+2026-11-30,34691,34691,,Novyj Ushtogan,,,-0.3,synop-sec3,-5.4,synop-sec3,2.0,obs,8
+2026-11-30,34798,34798,,Ganjushkino,,,-1.1,synop-sec3,-4.4,synop-sec3,7.0,obs,8
+2026-11-30,35078,35078,,Atbasar,,,-5.9,synop-sec3,-18.6,synop-sec3,4.0,obs,8
+2026-11-30,35085,35085,,Akkol',,,-5.7,synop-sec3,-10.9,synop-sec3,5.0,obs,8
+2026-11-30,35092,35092,,Bestobe,,,-6.1,synop-sec3,-12.7,obs-hourly,5.0,obs,8
+2026-11-30,35106,35106,,Sharakkop,,,-4.8,synop-sec3,-14.2,synop-sec3,2.0,obs,8
+2026-11-30,35107,35107,,Kamemka,,,-3.2,synop-sec3,-14.0,synop-sec3,4.0,obs,8
+2026-11-30,35118,35118,,Cingirlau,,,-6.4,synop-sec3,-15.4,synop-sec3,4.0,obs,8
+2026-11-30,35167,35167,,Derzhavinsk,,,-6.3,synop-sec3,-16.0,obs-hourly,5.0,obs,8
+2026-11-30,35173,35173,,Zhaltyr,,,-4.6,synop-sec3,-14.2,synop-sec3,5.0,obs,8
+2026-11-30,35217,35217,,Dzhambejty,,,-2.8,synop-sec3,-12.8,synop-sec3,3.0,obs,8
+2026-11-30,35234,35234,,Kos-Istek,,,-6.1,synop-sec3,-23.1,synop-sec3,3.0,obs,8
+2026-11-30,35235,35235,,Stepnoe,,,-5.5,synop-sec3,-18.0,obs-hourly,5.0,obs,24
+2026-11-30,35283,35283,,Vishnevka,,,-6.0,synop-sec3,-10.7,synop-sec3,6.0,obs,8
+2026-11-30,35284,35284,,Arykty,,,-4.6,synop-sec3,-9.2,synop-sec3,7.0,obs,8
+2026-11-30,35302,35302,,Chapaevo,,,-2.3,synop-sec3,-9.5,synop-sec3,3.0,obs,8
+2026-11-30,35315,35315,,Karatyubinskiy,,,-2.6,synop-sec3,-13.5,synop-sec3,4.0,obs,8
+2026-11-30,35325,35325,,Llinka,,,-3.1,synop-sec3,-10.7,synop-sec3,1.0,obs,8
+2026-11-30,35334,35334,,Tokmansay,,,-5.0,synop-sec3,-9.7,obs-hourly,4.0,obs,24
+2026-11-30,35344,35344,,Karabutak,,,-3.2,synop-sec3,-14.8,synop-sec3,7.0,obs,8
+2026-11-30,35357,35357,,Barshino,,,-3.9,synop-sec3,-12.6,synop-sec3,5.0,obs,8
+2026-11-30,35358,35358,,Torgai,,,-5.1,synop-sec3,-11.6,synop-sec3,5.0,obs,8
+2026-11-30,35361,35361,,Amangeldy,,,-4.8,synop-sec3,-15.0,synop-sec3,2.0,obs,8
+2026-11-30,35363,35363,,Arkalyk,,,-6.8,synop-sec3,-9.5,synop-sec3,4.0,obs,8
+2026-11-30,35406,35406,,Taipak,,,-1.5,synop-sec3,-8.4,synop-sec3,3.0,obs,8
+2026-11-30,35416,35416,,Uil,,,-3.3,synop-sec3,-10.5,synop-sec3,3.0,obs,8
+2026-11-30,35426,35426,,Temir,,,-4.3,synop-sec3,-8.5,synop-sec3,1.0,obs,8
+2026-11-30,35437,35437,,Emba,,,-4.1,synop-sec3,-9.7,synop-sec3,1.0,obs,8
+2026-11-30,35475,35475,,Shubarkul,,,-6.8,synop-sec3,-17.1,obs-hourly,4.0,obs,24
+2026-11-30,35497,35497,,Zharyk,,,-8.4,synop-sec3,-18.1,synop-sec3,1.0,obs,8
+2026-11-30,35498,35498,,Aksu-Ayuly,,,-10.2,synop-sec3,-19.6,synop-sec3,1.0,obs,8
+2026-11-30,35522,35522,,Karaul Kel'Dy,,,-3.6,synop-sec3,-9.5,synop-sec3,3.0,obs,8
+2026-11-30,35563,35563,,Ulytau,,,-6.0,synop-sec3,-14.1,synop-sec3,3.0,obs,8
+2026-11-30,35576,35576,,Kzylzhar,,,-4.8,synop-sec3,-16.0,synop-sec3,2.0,obs,8
+2026-11-30,35615,35615,,Makat,,,-1.4,synop-sec3,-7.7,obs-hourly,6.0,obs,8
+2026-11-30,35662,35662,,Karsakbay,,,-5.0,synop-sec3,-20.3,obs-hourly,3.0,obs,23
+2026-11-30,35699,35699,,Bektauata,,,-3.1,synop-sec3,-6.7,synop-sec3,1.0,obs,8
+2026-11-30,35700,35700,,Atyrau,,,-1.9,synop-sec3,-6.5,synop-sec3,6.0,obs,8
+2026-11-30,35701,35701,,Isatai,,,-1.8,synop-sec3,-5.8,obs-hourly,6.0,obs,8
+2026-11-30,35793,35793,,Moiynty,,,-3.8,synop-sec3,-10.5,obs-hourly,2.0,obs,24
+2026-11-30,35796,35796,,Balhash,,,-2.3,synop-sec3,-5.0,synop-sec3,3.0,obs,8
+2026-11-30,35849,35849,,Kazaly,,,0.9,synop-sec3,-5.6,synop-sec3,5.0,obs,8
+2026-11-30,35895,35895,,Koktas,,,0.5,synop-sec3,-4.1,synop-sec3,3.0,obs,8
+2026-11-30,35925,35925,,Sam,,,0.5,synop-sec3,-3.3,synop-sec3,10.0,obs,8
+2026-11-30,35927,35927,,Bejneu,,,1.7,synop-sec3,-1.8,synop-sec3,7.0,obs,8
+2026-11-30,35953,35953,,Zhosaly,,,5.5,synop-sec3,-3.6,synop-sec3,5.0,obs,8
+2026-11-30,35969,35969,,Zlikha,,,5.6,synop-sec3,-0.6,synop-sec3,2.0,obs,8
+2026-11-30,36012,36012,,Scerbakty,,,-3.5,synop-sec3,-10.3,synop-sec3,7.0,obs,8
+2026-11-30,36015,36015,,Lebjazje,,,-3.7,synop-sec3,-12.0,synop-sec3,6.0,obs,8
+2026-11-30,36026,36026,,Novonikalaevka,,,-3.5,synop-sec3,-7.6,obs-hourly,7.0,obs,8
+2026-11-30,36126,36126,,Bajanaul,,,-5.0,synop-sec3,-9.9,synop-sec3,15.0,obs,8
+2026-11-30,36152,36152,,Semijarka,,,-1.6,synop-sec3,-7.4,synop-sec3,7.0,obs,8
+2026-11-30,36177,36177,,Semipalatinsk,,,-0.4,synop-sec3,-7.3,synop-sec3,4.0,obs,8
+2026-11-30,36197,36197,,Tavria,,,-4.0,synop-sec3,-11.3,obs-hourly,4.0,obs,8
+2026-11-30,36208,36208,,Leninogorsk,,,-6.3,synop-sec3,-17.7,synop-sec3,4.0,obs,8
+2026-11-30,36341,36341,,Egindybulak,,,-8.1,synop-sec3,-13.4,obs-hourly,4.0,obs,24
+2026-11-30,36392,36392,,Borodine,,,-4.1,synop-sec3,-12.5,synop-sec3,3.0,obs,8
+2026-11-30,36394,36394,,Carskaja,,,-4.0,synop-sec3,-11.5,synop-sec3,4.0,obs,8
+2026-11-30,36397,36397,,Zhangiztobe,,,-3.5,synop-sec3,-9.3,synop-sec3,4.0,obs,8
+2026-11-30,36418,36418,,Samarskoe,,,-4.7,synop-sec3,-9.5,synop-sec3,6.0,obs,8
+2026-11-30,36421,36421,,Zyrjanovsk,,,-4.1,synop-sec3,-18.0,synop-sec3,1.0,obs,8
+2026-11-30,36428,36428,,Ulken Naryn,,,-2.5,synop-sec3,-10.8,synop-sec3,2.0,obs,8
+2026-11-30,36439,36439,,Katon-Karagaj,,,-11.7,synop-sec3,-16.7,synop-sec3,8.0,obs,8
+2026-11-30,36498,36498,,Barshatas,,,-7.3,synop-sec3,-8.7,synop-sec3,3.0,obs,8
+2026-11-30,36501,36501,,Karaul,,,-6.6,synop-sec3,-7.8,synop-sec3,6.0,obs,8
+2026-11-30,36535,36535,,Kokpekty,,,-4.9,synop-sec3,-11.4,synop-sec3,1.0,obs,8
+2026-11-30,36619,36619,,Zuz-Agac,,,-0.6,synop-sec3,-3.1,synop-sec3,3.0,obs,8
+2026-11-30,36639,36639,,Urzhar,,,-1.0,synop-sec3,-4.1,synop-sec3,2.0,obs,8
+2026-11-30,36643,36643,,Aksuat,,,-1.5,synop-sec3,-8.7,synop-sec3,3.0,obs,8
+2026-11-30,36665,36665,,Zajsan,,,-3.4,synop-sec3,-7.1,synop-sec3,2.0,obs,8
+2026-11-30,36729,36729,,Uc-Aral,,,0.4,synop-sec3,-1.6,synop-sec3,2.0,obs,8
+2026-11-30,36736,36736,,Bahty,,,-0.6,synop-sec3,-3.2,synop-sec3,3.0,obs,8
+2026-11-30,36777,36777,,Karatal E,,,3.9,synop-sec3,0.3,synop-sec3,2.0,obs,8
+2026-11-30,36785,36785,,Zhansugurov,,,2.3,synop-sec3,-0.9,obs-hourly,4.0,obs,23
+2026-11-30,36786,36786,,Sarkand,,,2.1,synop-sec3,-0.7,synop-sec3,1.0,obs,8
+2026-11-30,36796,36796,,Lepsinsk,,,-0.7,synop-sec3,-1.9,synop-sec3,1.0,obs,8
+2026-11-30,36806,36806,,Druzba,,,,,,,2.0,obs,8
+2026-11-30,36819,36819,,Aydarli,,,4.8,synop-sec3,-1.0,synop-sec3,4.0,obs,8
+2026-11-30,36821,36821,,Bakanas,,,4.0,synop-sec3,-0.3,synop-sec3,2.0,obs,8
+2026-11-30,36839,36839,,Saryozek,,,3.1,synop-sec3,0.6,synop-sec3,3.0,obs,8
+2026-11-30,36843,36843,,Kok-Su,,,3.8,synop-sec3,0.0,synop-sec3,2.0,obs,8
+2026-11-30,36846,36846,,Kugali,,,2.4,synop-sec3,-1.6,synop-sec3,7.0,obs,8
+2026-11-30,36856,36856,,Konyrolen,,,3.5,obs-hourly,0.3,obs-hourly,5.0,obs,8
+2026-11-30,36859,36859,,Zharkent,,,6.6,synop-sec3,3.0,synop-sec3,2.0,obs,8
+2026-11-30,36870,36870,,Almaty,,,5.0,synop-sec3,3.0,synop-sec3,2.0,obs,8
+2026-11-30,36883,36883,,Iliysky,,,5.8,synop-sec3,1.6,obs-hourly,2.0,obs,8
+2026-11-30,36885,36885,,Issyk,,,4.8,synop-sec3,1.3,synop-sec3,4.0,obs,8
+2026-11-30,36889,36889,,Turgen,,,1.0,synop-sec3,-5.6,synop-sec3,2.0,obs,8
+2026-11-30,36894,36894,,Malibay,,,8.9,synop-sec3,3.0,synop-sec3,4.0,obs,8
+2026-11-30,36905,36905,,Podgornoje,,,6.5,synop-sec3,1.6,synop-sec3,6.0,obs,8
+2026-11-30,36953,36953,,Narynkol,,,5.5,synop-sec3,-6.0,synop-sec3,3.0,obs,8
+2026-11-30,37395,37395,,Kutaisi,,,14.0,synop-sec3,8.0,synop-sec3,3.0,obs,8
+2026-11-30,37409,37409,,Mta-Sabueti,,,1.9,synop-sec3,-3.0,synop-sec3,4.0,obs,8
+2026-11-30,37437,37437,,Duseti,,,3.5,synop-sec3,3.2,synop-sec3,,,1
+2026-11-30,37481,37481,,Kobuleti,,,12.4,synop-sec3,12.0,synop-sec3,11.0,obs,1
+2026-11-30,37496,37496,,Batumi,,,17.6,synop-sec3,10.2,synop-sec3,9.0,obs,8
+2026-11-30,37514,37514,,Akhaltsikhe,,,11.5,synop-sec3,0.8,synop-sec3,6.0,obs,8
+2026-11-30,37531,37531,,Gori,,,7.0,synop-sec3,4.7,synop-sec3,5.0,obs,8
+2026-11-30,37545,37545,,Tbilisi,8.0,synop-7RRRR,10.5,synop-sec3,5.6,synop-sec3,6.0,obs,8
+2026-11-30,37609,37609,,Ashotsk,,,5.8,synop-sec3,-0.7,synop-sec3,2.0,obs,8
+2026-11-30,37618,37618,,Tashir,,,12.2,synop-sec3,-1.6,synop-sec3,4.0,obs,8
+2026-11-30,37621,37621,,Bolnisi,,,10.0,synop-sec3,4.2,synop-sec3,4.0,obs,8
+2026-11-30,37661,37661,,Shaki,,,,,,,1.0,obs,2
+2026-11-30,37675,37675,,Guba,,,8.9,synop-sec3,4.9,synop-sec3,2.0,obs,8
+2026-11-30,37682,37682,,Amasia,,,6.2,synop-sec3,-0.2,synop-sec3,2.0,obs,8
+2026-11-30,37699,37699,,Aparan,,,7.5,synop-sec3,0.2,synop-sec3,2.0,obs,8
+2026-11-30,37704,37704,,Vanadzor,,,13.1,synop-sec3,-0.1,synop-sec3,4.0,obs,8
+2026-11-30,37711,37711,,Idjevan,,,8.0,synop-sec3,3.1,synop-sec3,2.0,obs,8
+2026-11-30,37717,37717,,Sevan Ozero,,,8.3,synop-sec3,0.4,synop-sec3,3.0,obs,8
+2026-11-30,37729,37729,,Gadabay,,,,,,,0.0,obs,2
+2026-11-30,37735,37735,,Gandja,,,10.1,synop-sec3,6.4,synop-sec3,1.0,obs,8
+2026-11-30,37740,37740,,Qabala,,,,,,,2.0,obs,2
+2026-11-30,37749,37749,,Goychay,,,12.7,synop-sec3,8.3,synop-sec3,2.0,obs,8
+2026-11-30,37756,37756,,Maraza,,,10.2,synop-sec3,4.4,synop-sec3,2.0,obs,8
+2026-11-30,37772,37772,,Talin,,,7.1,synop-sec3,1.3,synop-sec3,3.0,obs,8
+2026-11-30,37785,37785,,Ashtarak,,,7.8,synop-sec3,2.6,synop-sec3,1.0,obs,8
+2026-11-30,37787,37787,,Armavir,,,8.2,synop-sec3,3.0,synop-sec3,1.0,obs,8
+2026-11-30,37792,37792,,Hrazdan,,,8.1,synop-sec3,0.1,synop-sec3,2.0,obs,8
+2026-11-30,37801,37801,,Gavar,,,8.7,synop-sec3,1.0,synop-sec3,1.0,obs,8
+2026-11-30,37815,37815,,Masrik,,,8.6,synop-sec3,2.0,synop-sec3,5.0,obs,8
+2026-11-30,37832,37832,,Barda,,,,,,,1.0,obs,2
+2026-11-30,37851,37851,,Baku (Khurdalan),,,,,,,3.0,obs,2
+2026-11-30,37871,37871,,Artashat,,,8.6,synop-sec3,4.2,synop-sec3,0.0,obs,8
+2026-11-30,37880,37880,,Vorotani Lernantck,,,5.7,synop-sec3,-0.4,synop-sec3,10.0,obs,8
+2026-11-30,37882,37882,,Djermuk,,,7.8,synop-sec3,0.3,synop-sec3,0.0,obs,8
+2026-11-30,37897,37897,,Sisian,,,12.5,synop-sec3,2.3,synop-sec3,3.0,obs,8
+2026-11-30,37905,37905,,Beylagan Aerodrome,,,,,,,0.0,obs,2
+2026-11-30,37925,37925,,Neftchala,,,,,,,2.0,obs,2
+2026-11-30,37953,37953,,Goris,,,12.6,synop-sec3,2.2,synop-sec3,1.0,obs,8
+2026-11-30,37958,37958,,Megri,,,11.8,synop-sec3,7.0,synop-sec3,1.0,obs,8
+2026-11-30,37989,37989,,Astara,,,,,,,2.0,obs,2
+2026-11-30,38002,38002,,Tuscikuduk,,,2.4,synop-sec3,-0.4,synop-sec3,8.0,obs,8
+2026-11-30,38008,38008,,Tushchibek,,,1.5,synop-sec3,-1.8,synop-sec3,16.0,obs,8
+2026-11-30,38023,38023,,Karakapalkija,,,3.2,synop-sec3,-2.2,synop-sec3,5.0,obs,8
+2026-11-30,38051,38051,,Karak,,,5.9,synop-sec3,-1.9,synop-sec3,3.0,obs,8
+2026-11-30,38064,38064,,Kyzylorda,,,6.0,synop-sec3,0.2,synop-sec3,4.0,obs,8
+2026-11-30,38069,38069,,Shieli,,,8.6,synop-sec3,0.5,synop-sec3,4.0,obs,8
+2026-11-30,38099,38099,,Furmanovo,,,5.7,synop-sec3,-1.6,synop-sec3,2.0,obs,8
+2026-11-30,38108,38108,,Khantau,,,7.1,synop-sec3,-1.5,synop-sec3,4.0,obs,8
+2026-11-30,38111,38111,,Sevcenko,,,5.4,synop-sec3,2.6,synop-sec3,12.0,obs,8
+2026-11-30,38141,38141,,Jaslyk,,,5.2,synop-sec3,-1.9,synop-sec3,10.0,obs,8
+2026-11-30,38146,38146,,Mujnak,,,8.6,synop-sec3,0.2,synop-sec3,4.0,obs,8
+2026-11-30,38149,38149,,Kungrad,,,12.6,synop-sec3,1.0,synop-sec3,6.0,obs,8
+2026-11-30,38178,38178,,Ak-Bajtal,,,7.1,synop-sec3,0.5,synop-sec3,3.0,obs,8
+2026-11-30,38191,38191,,Ak-Kum,,,9.4,synop-sec3,1.2,synop-sec3,4.0,obs,8
+2026-11-30,38196,38196,,Ashchysai,,,7.1,synop-sec3,1.5,synop-sec3,1.0,obs,8
+2026-11-30,38198,38198,,Turkestan,,,9.5,synop-sec3,1.4,synop-sec3,2.0,obs,8
+2026-11-30,38201,38201,,Culakkurgan,,,5.5,synop-sec3,0.3,synop-sec3,2.0,obs,8
+2026-11-30,38207,38207,,Cajan,,,11.0,synop-sec3,1.8,synop-sec3,3.0,obs,8
+2026-11-30,38222,38222,,Tole Bi,,,6.8,synop-sec3,0.5,synop-sec3,2.0,obs,8
+2026-11-30,38223,38223,,Chokpar,,,5.6,synop-sec3,0.8,synop-sec3,5.0,obs,8
+2026-11-30,38229,38229,,Kurdaj,,,2.0,synop-sec3,0.9,synop-sec3,6.0,obs,8
+2026-11-30,38262,38262,,Chimbaj,,,13.1,synop-sec3,1.7,synop-sec3,3.0,obs,8
+2026-11-30,38264,38264,,Nukus,,,13.1,synop-sec3,3.3,synop-sec3,5.0,obs,8
+2026-11-30,38313,38313,,Bugun,,,9.0,synop-sec3,3.5,obs-hourly,3.0,obs,8
+2026-11-30,38316,38316,,Arys,,,8.1,synop-sec3,3.1,synop-sec3,0.0,obs,8
+2026-11-30,38318,38318,,Bayyrkum,,,9.0,synop-sec3,1.8,obs-hourly,2.0,obs,8
+2026-11-30,38334,38334,,Aul Turara Ryskulova,,,9.6,synop-sec3,4.5,synop-sec3,2.0,obs,8
+2026-11-30,38339,38339,,Olgaing,,,5.8,synop-sec3,-0.9,synop-sec3,6.0,obs,8
+2026-11-30,38341,38341,,Taraz,,,4.8,synop-sec3,0.4,synop-sec3,2.0,obs,8
+2026-11-30,38343,38343,,Kulan,,,4.7,synop-sec3,1.3,synop-sec3,3.0,obs,8
+2026-11-30,38388,38388,,Ekezhe,,,,,0.2,synop-sec3,3.0,obs,8
+2026-11-30,38392,38392,,Dashkhovuz,,,11.8,synop-sec3,3.0,synop-sec3,6.0,obs,8
+2026-11-30,38394,38394,,Gurlen,,,11.3,synop-sec3,3.8,synop-sec3,4.0,obs,8
+2026-11-30,38396,38396,,Urgench,,,10.7,synop-sec3,2.2,synop-sec3,5.0,obs,8
+2026-11-30,38403,38403,,Buzaubaj,,,10.7,synop-sec3,2.6,synop-sec3,4.0,obs,8
+2026-11-30,38427,38427,,Mashikuduk,,,11.0,synop-sec3,3.6,synop-sec3,4.0,obs,8
+2026-11-30,38439,38439,,Shardara,,,11.0,synop-sec3,4.2,synop-sec3,5.0,obs,8
+2026-11-30,38452,38452,,Karatas,,,11.7,synop-sec3,5.9,synop-sec3,2.0,obs,8
+2026-11-30,38462,38462,,Pskem,,,12.6,synop-sec3,5.7,synop-sec3,4.0,obs,8
+2026-11-30,38507,38507,,Turkmenbashi,,,17.1,synop-sec3,8.1,synop-sec3,5.0,obs,8
+2026-11-30,38511,38511,,Chagyl,,,12.0,synop-sec3,2.3,synop-sec3,4.0,obs,8
+2026-11-30,38545,38545,,Darganata,,,14.5,synop-sec3,0.5,synop-sec3,3.0,obs,8
+2026-11-30,38551,38551,,Dzangeldy,,,13.6,synop-sec3,5.0,synop-sec3,3.0,obs,8
+2026-11-30,38553,38553,,Ayakagitma,,,10.9,synop-sec3,0.5,synop-sec3,5.0,obs,8
+2026-11-30,38565,38565,,Nurata,,,13.3,synop-sec3,-0.1,synop-sec3,0.0,obs,8
+2026-11-30,38582,38582,,Zapadny Arnasay,,,11.8,synop-sec3,4.5,synop-sec3,3.0,obs,8
+2026-11-30,38583,38583,,Syr-Dar'Ja,,,12.1,synop-sec3,3.3,synop-sec3,1.0,obs,8
+2026-11-30,38589,38589,,Jangier,,,10.8,synop-sec3,4.6,synop-sec3,1.0,obs,8
+2026-11-30,38598,38598,,Kajrakkumskoe,,,12.1,synop-sec3,7.4,synop-sec3,3.0,obs,8
+2026-11-30,38599,38599,,Khudjant,,,13.2,synop-sec3,5.5,synop-sec3,6.0,obs,8
+2026-11-30,38606,38606,,Kokand,,,14.0,synop-sec3,4.6,synop-sec3,1.0,obs,8
+2026-11-30,38647,38647,,Gazandzhyk,,,15.1,synop-sec3,4.2,synop-sec3,3.0,obs,8
+2026-11-30,38656,38656,,Erbent,,,15.4,synop-sec3,4.6,synop-sec3,2.0,obs,8
+2026-11-30,38683,38683,,Buhara,,,15.9,synop-sec3,3.4,synop-sec3,4.0,obs,8
+2026-11-30,38687,38687,,Chardzhev,,,18.5,synop-sec3,4.4,synop-sec3,4.0,obs,8
+2026-11-30,38699,38699,,Shahrisabz,,,20.8,synop-sec3,9.4,obs-hourly,3.0,obs,8
+2026-11-30,38705,38705,,Pendzhikent,,,16.8,synop-sec3,5.6,synop-sec3,1.0,obs,8
+2026-11-30,38708,38708,,Farab,,,12.4,synop-sec3,2.5,obs-hourly,2.0,obs,8
+2026-11-30,38711,38711,,Bahmal,,,14.6,synop-sec3,3.9,synop-sec3,3.0,obs,8
+2026-11-30,38713,38713,,Ura-Tyube,,,15.0,synop-sec3,4.9,synop-sec3,1.0,obs,8
+2026-11-30,38715,38715,,Shahristanskij Pereval,,,2.2,synop-sec3,-5.9,synop-sec3,8.0,obs,8
+2026-11-30,38718,38718,,Iskanderkul,,,11.5,synop-sec3,2.6,synop-sec3,0.0,obs,8
+2026-11-30,38719,38719,,Anzqbskij Pereval,,,1.8,synop-sec3,-3.5,synop-sec3,5.0,obs,8
+2026-11-30,38725,38725,,Madrushkat,,,12.5,synop-sec3,1.0,synop-sec3,2.0,obs,8
+2026-11-30,38734,38734,,Dehavz,,,,,,,6.0,obs,8
+2026-11-30,38744,38744,,Lahsh,,,9.7,synop-sec3,-0.5,synop-sec3,0.0,obs,8
+2026-11-30,38750,38750,,Esenguly,,,16.8,synop-sec3,8.3,synop-sec3,2.0,obs,8
+2026-11-30,38763,38763,,Gyzylarbat,,,13.0,synop-sec3,4.8,synop-sec3,2.0,obs,8
+2026-11-30,38774,38774,,Bakherden,,,15.4,synop-sec3,5.7,synop-sec3,2.0,obs,8
+2026-11-30,38799,38799,,Uchadzhy,,,18.4,synop-sec3,2.3,synop-sec3,3.0,obs,8
+2026-11-30,38806,38806,,Byrdalyk,,,18.6,synop-sec3,5.0,synop-sec3,3.0,obs,8
+2026-11-30,38812,38812,,Karshi,,,18.3,synop-sec3,7.1,synop-sec3,3.0,obs,8
+2026-11-30,38815,38815,,Guzar,,,17.9,synop-sec3,9.2,obs-hourly,2.0,obs,8
+2026-11-30,38816,38816,,Minchukur,,,12.1,synop-sec3,5.7,synop-sec3,2.0,obs,8
+2026-11-30,38818,38818,,Akrabat,,,15.7,synop-sec3,10.3,synop-sec3,5.0,obs,8
+2026-11-30,38827,38827,,Baysun,,,19.7,synop-sec3,9.6,synop-sec3,3.0,obs,8
+2026-11-30,38828,38828,,Shurchi,,,19.2,synop-sec3,6.2,synop-sec3,2.0,obs,8
+2026-11-30,38829,38829,,Denau,,,21.4,synop-sec3,9.4,synop-sec3,3.0,obs,8
+2026-11-30,38838,38838,,Isambaj,,,19.0,synop-sec3,3.7,synop-sec3,3.0,obs,8
+2026-11-30,38844,38844,,Sanglok,,,11.0,synop-sec3,2.5,synop-sec3,4.0,obs,8
+2026-11-30,38846,38846,,Hovaling,,,20.5,synop-sec3,9.4,synop-sec3,6.0,obs,8
+2026-11-30,38847,38847,,Dangara,,,19.5,synop-sec3,5.1,synop-sec3,3.0,obs,8
+2026-11-30,38851,38851,,Rasht,,,13.0,synop-sec3,2.4,synop-sec3,0.0,obs,8
+2026-11-30,38856,38856,,Darvaz,,,15.0,synop-sec3,5.3,synop-sec3,6.0,obs,8
+2026-11-30,38869,38869,,Ihrt,,,,,-5.5,synop-sec3,1.0,obs,8
+2026-11-30,38875,38875,,Karakul,,,2.4,synop-sec3,-5.8,synop-sec3,10.0,obs,8
+2026-11-30,38878,38878,,Murgab,,,5.7,synop-sec3,-12.5,synop-sec3,6.0,obs,8
+2026-11-30,38886,38886,,Tedzhen,,,18.4,synop-sec3,5.1,synop-sec3,2.0,obs,8
+2026-11-30,38895,38895,,Bajramaly,,,20.6,synop-sec3,5.0,synop-sec3,1.0,obs,8
+2026-11-30,38915,38915,,Carsanga,,,18.7,synop-sec3,6.6,synop-sec3,1.0,obs,8
+2026-11-30,38921,38921,,Shirabad,,,21.5,synop-sec3,12.6,obs-hourly,3.0,obs,8
+2026-11-30,38933,38933,,Kurgan-Tyube,,,19.0,synop-sec3,4.5,synop-sec3,2.0,obs,8
+2026-11-30,38944,38944,,Parkhar,,,18.8,synop-sec3,8.1,synop-sec3,2.0,obs,8
+2026-11-30,38947,38947,,Pyandj,,,19.3,synop-sec3,4.6,synop-sec3,2.0,obs,8
+2026-11-30,38951,38951,,Rushan,,,12.0,synop-sec3,-1.0,synop-sec3,2.0,obs,8
+2026-11-30,38954,38954,,Khorog,,,9.7,synop-sec3,-1.6,synop-sec3,0.0,obs,8
+2026-11-30,38957,38957,,Ishkashim,,,7.6,synop-sec3,-6.8,synop-sec3,0.0,obs,8
+2026-11-30,38974,38974,,Saragt,,,19.2,synop-sec3,6.8,synop-sec3,2.0,obs,8
+2026-11-30,38987,38987,,Gyshgy,,,28.3,synop-sec3,5.2,synop-sec3,2.0,obs,8
+2026-11-30,40022,40022,,Lattakia,5.0,synop-7RRRR,17.2,synop-sec3,13.6,synop-sec3,,,4
+2026-11-30,40030,40030,,Hama,10.5,synop-7RRRR,12.2,synop-sec3,11.0,synop-sec3,2.0,obs,4
+2026-11-30,40055,40055,,Homs,3.3,synop-7RRRR,11.1,synop-sec3,9.0,synop-sec3,3.0,obs,4
+2026-11-30,40066,40066,,Safita,,,13.2,synop-sec3,9.6,synop-sec3,2.0,obs,4
+2026-11-30,40067,40067,,Sweida,,,18.0,synop-sec3,8.5,synop-sec3,0.0,obs,4
+2026-11-30,40076,40076,,Al Qunaytirah,,,,,6.0,synop-sec3,33.0,obs,4
+2026-11-30,40296,40296,,Ghor Safi,,,,,,,2.1,obs,7
+2026-11-30,40405,40405,,Gassim,,,29.3,synop-sec3,16.1,synop-sec3,7.2,obs,8
+2026-11-30,40417,40417,,K.F.I.A. (King Fahad Int. Airport) Damma,,,30.5,synop-sec3,17.1,synop-sec3,4.6,obs,8
+2026-11-30,40700,40700,,Pars Abad Moghan,12.5,synop-7RRRR,10.3,synop-sec3,8.4,synop-sec3,4.0,obs,22
+2026-11-30,40701,40701,,Makko,3.1,synop-7RRRR,8.2,synop-sec3,2.0,synop-sec3,1.0,obs,24
+2026-11-30,40702,40702,,JOLFA,1.3,synop-7RRRR,10.4,synop-sec3,5.1,synop-sec3,1.0,obs,24
+2026-11-30,40704,40704,,Ahar,2.2,synop-7RRRR,16.2,synop-sec3,6.4,synop-sec3,5.0,obs,24
+2026-11-30,40708,40708,,Ardebil,0.2,synop-7RRRR,18.4,synop-sec3,4.1,synop-sec3,12.0,obs,24
+2026-11-30,40709,40709,,ASTARA,5.1,synop-7RRRR,15.1,synop-sec3,12.2,synop-sec3,3.0,obs,24
+2026-11-30,40710,40710,,Sarab,,,15.0,synop-sec3,5.1,synop-sec3,6.0,obs,23
+2026-11-30,40711,40711,,KALEIBAR,1.3,synop-7RRRR,9.1,synop-sec3,3.3,synop-sec3,4.0,obs,24
+2026-11-30,40715,40715,,MAH NESHAN,1.5,synop-7RRRR,17.8,synop-sec3,8.5,synop-sec3,4.0,obs,24
+2026-11-30,40716,40716,,Meyaneh,2.6,synop-7RRRR,15.7,synop-sec3,8.2,synop-sec3,2.0,obs,24
+2026-11-30,40717,40717,,KHALKHAL,1.0,synop-7RRRR,15.2,synop-sec3,3.2,synop-sec3,4.0,obs,24
+2026-11-30,40718,40718,,Anzali,0.8,synop-7RRRR,15.2,synop-sec3,13.0,synop-sec3,4.0,obs,24
+2026-11-30,40720,40720,,MANJIL,0.3,synop-7RRRR,17.3,synop-sec3,10.3,synop-sec3,9.0,obs,24
+2026-11-30,40721,40721,,Maraveh-Tappeh,0.0,synop-7RRRR,15.4,synop-sec3,7.9,synop-sec3,4.0,obs,22
+2026-11-30,40722,40722,,SALMAS,1.6,synop-7RRRR,6.8,synop-sec3,1.7,synop-sec3,2.0,obs,24
+2026-11-30,40724,40724,,PIRANSHAHR,0.9,synop-7RRRR,15.3,synop-sec3,6.0,synop-sec3,5.0,obs,24
+2026-11-30,40725,40725,,SARDASHT,12.5,synop-7RRRR,14.2,synop-sec3,5.1,synop-sec3,6.0,obs,24
+2026-11-30,40726,40726,,Mohabad,0.9,synop-7RRRR,14.0,synop-sec3,6.8,synop-sec3,8.0,obs,24
+2026-11-30,40728,40728,,TAKAB,1.7,synop-7RRRR,15.2,synop-sec3,3.9,synop-sec3,6.0,obs,24
+2026-11-30,40733,40733,,KHODABANDEH,2.7,synop-7RRRR,16.1,synop-sec3,6.2,synop-sec3,5.0,obs,22
+2026-11-30,40734,40734,,Noshahr,0.0,synop-7RRRR,19.0,synop-sec3,10.0,synop-sec3,2.0,obs,24
+2026-11-30,40736,40736,,Babulsar,0.0,synop-7RRRR,19.2,synop-sec3,11.2,synop-sec3,2.0,obs,24
+2026-11-30,40737,40737,,Gharakhil,0.0,synop-7RRRR,20.0,synop-sec3,10.9,synop-sec3,3.0,obs,24
+2026-11-30,40739,40739,,Shahrud,0.0,synop-7RRRR,16.4,synop-sec3,6.3,obs-hourly,2.0,obs,23
+2026-11-30,40740,40740,,Ghuchan,0.0,synop-7RRRR,20.5,synop-sec3,1.7,synop-sec3,5.0,obs,24
+2026-11-30,40741,40741,,Sarakhs,0.0,synop-7RRRR,19.4,synop-sec3,6.7,synop-sec3,3.0,obs,23
+2026-11-30,40742,40742,,BIARJAMAND,0.0,synop-7RRRR,21.0,synop-sec3,4.6,synop-sec3,2.0,obs,24
+2026-11-30,40746,40746,,NEYSHABOOR,0.0,synop-7RRRR,21.2,synop-sec3,4.7,synop-sec3,3.0,obs,19
+2026-11-30,40748,40748,,BIJAR,,,15.2,synop-sec3,7.9,synop-sec3,9.0,obs,24
+2026-11-30,40750,40750,,MARIVAN,6.6,synop-7RRRR,15.7,synop-sec3,6.8,synop-sec3,5.0,obs,24
+2026-11-30,40751,40751,,SHOMALETEHRAN,0.0,synop-7RRRR,17.8,synop-sec3,6.6,synop-sec3,2.0,obs,24
+2026-11-30,40752,40752,,KARAJ,0.0,synop-7RRRR,19.1,synop-sec3,9.8,synop-sec3,3.0,obs,24
+2026-11-30,40755,40755,,ABALI,0.0,synop-7RRRR,10.0,synop-sec3,1.2,synop-sec3,3.0,obs,24
+2026-11-30,40756,40756,,FIROUZKOOH,0.0,synop-7RRRR,15.3,synop-sec3,-1.9,synop-sec3,4.0,obs,24
+2026-11-30,40758,40758,,Garmsar,0.0,synop-7RRRR,20.6,synop-sec3,10.0,synop-sec3,3.0,obs,24
+2026-11-30,40760,40760,,KIASAR,0.0,synop-7RRRR,16.3,synop-sec3,5.1,synop-sec3,4.0,obs,24
+2026-11-30,40763,40763,,Kashmar,0.0,synop-7RRRR,22.2,synop-sec3,11.0,synop-sec3,3.0,obs,24
+2026-11-30,40764,40764,,RAVANSAR,7.2,synop-7RRRR,18.2,synop-sec3,7.8,synop-sec3,3.0,obs,24
+2026-11-30,40765,40765,,SAR POLZOHAB,3.0,synop-7RRRR,23.3,synop-sec3,12.2,synop-sec3,5.0,obs,24
+2026-11-30,40768,40768,,Hamedan,,,15.8,synop-sec3,4.6,synop-sec3,5.0,obs,8
+2026-11-30,40770,40770,,Ghom/Qom,0.0,synop-7RRRR,22.8,synop-sec3,5.3,synop-sec3,3.0,obs,24
+2026-11-30,40771,40771,,KANGAVAR,1.3,synop-7RRRR,18.0,synop-sec3,8.6,synop-sec3,5.0,obs,24
+2026-11-30,40772,40772,,GHORVEH,,,16.4,synop-sec3,0.0,synop-sec3,6.0,obs,24
+2026-11-30,40774,40774,,BROUJERD,0.0,synop-7RRRR,17.0,synop-sec3,11.4,synop-sec3,8.0,obs,23
+2026-11-30,40777,40777,,FOROUDGAH EMAM,0.0,synop-7RRRR,20.5,synop-sec3,6.4,synop-sec3,4.0,obs,8
+2026-11-30,40779,40779,,ESLAMABADGHARB,2.9,synop-7RRRR,19.6,synop-sec3,7.5,synop-sec3,6.0,obs,22
+2026-11-30,40780,40780,,Ilam,9.8,synop-7RRRR,19.6,synop-sec3,7.6,synop-sec3,6.0,obs,8
+2026-11-30,40781,40781,,MEHRAN,1.9,synop-7RRRR,24.6,synop-sec3,16.0,synop-sec3,5.0,obs,21
+2026-11-30,40782,40782,,Khorram Abad,0.2,synop-7RRRR,18.6,synop-sec3,8.0,synop-sec3,7.0,obs,8
+2026-11-30,40783,40783,,Ali-Goodarz,0.0,synop-7RRRR,14.6,synop-sec3,6.1,synop-sec3,8.0,obs,24
+2026-11-30,40787,40787,,DARAN,0.0,synop-7RRRR,14.4,synop-sec3,2.4,synop-sec3,3.0,obs,24
+2026-11-30,40789,40789,,Khor,0.0,synop-7RRRR,25.6,synop-sec3,10.4,synop-sec3,3.0,obs,24
+2026-11-30,40792,40792,,Ferdous,0.0,synop-7RRRR,23.6,synop-sec3,10.4,synop-sec3,5.0,obs,24
+2026-11-30,40793,40793,,GHAEN,0.0,synop-7RRRR,23.5,synop-sec3,6.3,synop-sec3,3.0,obs,19
+2026-11-30,40794,40794,,Safi-Abad Dezful,0.0,synop-7RRRR,21.7,synop-sec3,12.5,synop-sec3,3.0,obs,22
+2026-11-30,40796,40796,,DEHLORAN,0.2,synop-7RRRR,23.3,synop-sec3,18.6,synop-sec3,5.0,obs,23
+2026-11-30,40797,40797,,KOOHRANG,0.0,synop-7RRRR,14.2,synop-sec3,2.3,synop-sec3,5.0,obs,24
+2026-11-30,40799,40799,,ARDESTAN,0.0,synop-7RRRR,20.5,synop-sec3,10.0,synop-sec3,4.0,obs,24
+2026-11-30,40801,40801,,NAEIN,0.0,synop-7RRRR,21.2,synop-sec3,9.3,synop-sec3,6.0,obs,24
+2026-11-30,40806,40806,,TORBATE JAM,0.0,synop-7RRRR,20.0,synop-sec3,5.5,synop-sec3,3.0,obs,24
+2026-11-30,40810,40810,,BOSTAN,0.1,synop-7RRRR,23.5,synop-sec3,15.6,synop-sec3,4.0,obs,22
+2026-11-30,40814,40814,,LORDEGAN,0.0,synop-7RRRR,19.9,synop-sec3,2.7,synop-sec3,5.0,obs,24
+2026-11-30,40820,40820,,BAFGH,0.0,synop-7RRRR,27.5,synop-sec3,9.7,synop-sec3,4.0,obs,23
+2026-11-30,40827,40827,,Nehbandan,0.0,synop-7RRRR,24.1,synop-sec3,8.3,synop-sec3,3.0,obs,24
+2026-11-30,40832,40832,,BANDAR MAHSHAHR,0.0,synop-7RRRR,28.0,synop-sec3,,,3.0,obs,7
+2026-11-30,40834,40834,,BEHBAHAN,0.0,synop-7RRRR,28.1,synop-sec3,13.1,synop-sec3,3.0,obs,24
+2026-11-30,40836,40836,,Yasoge,0.0,synop-7RRRR,18.7,synop-sec3,5.4,synop-sec3,4.0,obs,24
+2026-11-30,40849,40849,,SHAHR BABAK,0.0,synop-7RRRR,18.5,synop-sec3,2.9,obs-hourly,4.0,obs,19
+2026-11-30,40851,40851,,Sirjan,0.0,synop-7RRRR,21.8,synop-sec3,5.4,synop-sec3,4.0,obs,23
+2026-11-30,40853,40853,,Baft,0.0,synop-7RRRR,17.6,synop-sec3,6.5,synop-sec3,3.0,obs,24
+2026-11-30,40861,40861,,Kazerun,0.0,synop-7RRRR,25.5,synop-sec3,13.6,synop-sec3,3.0,obs,24
+2026-11-30,40863,40863,,HAJIABAD HORMOZGAN,0.0,synop-7RRRR,25.6,synop-sec3,6.9,synop-sec3,3.0,obs,24
+2026-11-30,40872,40872,,Bandar-E-Dayyer,0.0,synop-7RRRR,29.1,synop-sec3,22.3,obs-hourly,7.0,obs,24
+2026-11-30,40873,40873,,LAR,0.0,synop-7RRRR,25.5,synop-sec3,10.8,synop-sec3,3.0,obs,8
+2026-11-30,40876,40876,,MINAB,0.0,synop-7RRRR,31.6,synop-sec3,20.0,synop-sec3,2.0,obs,24
+2026-11-30,40877,40877,,Kahnuj,0.0,synop-7RRRR,29.4,synop-sec3,18.0,synop-sec3,6.0,obs,23
+2026-11-30,40878,40878,,Saravan,0.0,synop-7RRRR,26.0,synop-sec3,9.4,synop-sec3,4.0,obs,24
+2026-11-30,40880,40880,,JAZIREH GHESHM,,,30.0,synop-sec3,21.9,synop-sec3,5.0,obs,23
+2026-11-30,40882,40882,,Kish Island,0.0,synop-7RRRR,29.2,synop-sec3,22.4,synop-sec3,3.0,obs,16
+2026-11-30,40898,40898,,Chahbahar,,,28.8,synop-sec3,21.6,synop-sec3,3.0,obs,9
+2026-11-30,41031,41031,,Mina,,,35.1,synop-sec3,23.9,synop-sec3,3.6,obs,8
+2026-11-30,41160,41160,,Ai Ruwais,,,26.5,synop-sec3,20.9,synop-sec3,3.6,obs,8
+2026-11-30,41162,41162,,Al Shehaimiya,,,25.4,synop-sec3,17.3,synop-sec3,4.6,obs,8
+2026-11-30,41164,41164,,Al Guwayriyah,,,28.6,synop-sec3,16.6,synop-sec3,3.1,obs,8
+2026-11-30,41167,41167,,Dukhan,,,25.4,synop-sec3,18.5,synop-sec3,4.6,obs,8
+2026-11-30,41168,41168,,Doha Port,,,26.6,synop-sec3,20.9,synop-sec3,3.1,obs,8
+2026-11-30,41171,41171,,Qatar University,,,27.8,synop-sec3,19.2,synop-sec3,3.1,obs,8
+2026-11-30,41173,41173,,Al Wakrah,,,26.9,synop-sec3,20.3,synop-sec3,4.1,obs,8
+2026-11-30,41175,41175,,Al Karana,,,28.9,synop-sec3,18.0,synop-sec3,1.5,obs,8
+2026-11-30,41176,41176,,Umm Said,,,27.7,synop-sec3,19.8,synop-sec3,3.6,obs,8
+2026-11-30,41177,41177,,Turayna,,,27.8,synop-sec3,18.2,synop-sec3,4.1,obs,8
+2026-11-30,41178,41178,,Abu Samra,,,26.5,synop-sec3,16.4,synop-sec3,3.1,obs,8
+2026-11-30,41240,41240,,Khasab Port,,,28.8,synop-sec3,-96.8,synop-sec3,6.2,obs,24
+2026-11-30,41241,41241,,Khasab Airport,,,30.4,synop-sec3,24.9,synop-sec3,3.6,obs,24
+2026-11-30,41242,41242,,Diba,,,28.8,synop-sec3,22.9,synop-sec3,3.1,obs,24
+2026-11-30,41249,41249,,Qumaira,,,27.4,synop-sec3,-82.8,synop-sec3,5.1,obs,24
+2026-11-30,41250,41250,,Sunaynah,,,30.8,synop-sec3,-82.7,synop-sec3,5.1,obs,24
+2026-11-30,41253,41253,,Rustaq,,,28.5,synop-sec3,19.0,synop-sec3,4.1,obs,24
+2026-11-30,41255,41255,,Nizwa,,,30.0,synop-sec3,-81.8,synop-sec3,3.1,obs,24
+2026-11-30,41256,41256,OOMS,Muscat/Seeb Intl,,,28.5,synop-sec3,20.3,synop-sec3,7.7,obs,50
+2026-11-30,41257,41257,,Samail,,,29.1,synop-sec3,-75.2,synop-sec3,5.1,obs,24
+2026-11-30,41258,41258,,Mina Sultan Qaboos,,,27.0,synop-sec3,-89.2,synop-sec3,6.7,obs,24
+2026-11-30,41259,41259,,Jabal Shams,0.2,synop-7RRRR,10.6,synop-sec3,3.1,synop-sec3,7.7,obs,24
+2026-11-30,41263,41263,,Bahla,,,29.3,synop-sec3,-89.6,synop-sec3,6.7,obs,24
+2026-11-30,41265,41265,,Ibra,,,,,-74.4,synop-sec3,3.1,obs,24
+2026-11-30,41267,41267,,Qalhat,,,27.7,synop-sec3,0.0,synop-sec3,4.6,obs,24
+2026-11-30,41270,41270,,Ras Al Hadd,,,28.1,synop-sec3,21.3,synop-sec3,4.6,obs,24
+2026-11-30,41272,41272,,Suwaiq,,,28.6,synop-sec3,20.7,synop-sec3,6.2,obs,24
+2026-11-30,41274,41274,,Ghaba Central/Pri,,,28.6,synop-sec3,-69.7,synop-sec3,5.1,obs,24
+2026-11-30,41275,41275,,Qarn Alam,,,31.0,synop-sec3,-90.9,synop-sec3,5.7,obs,24
+2026-11-30,41276,41276,,Umzamaim,,,30.9,synop-sec3,18.5,synop-sec3,6.2,obs,24
+2026-11-30,41280,41280,,Al Amerat,,,28.7,synop-sec3,-93.5,synop-sec3,5.1,obs,24
+2026-11-30,41287,41287,,Joba,,,30.9,synop-sec3,18.5,synop-sec3,7.7,obs,24
+2026-11-30,41290,41290,,Duqm,,,29.4,obs-hourly,-56.3,synop-sec3,4.6,obs,20
+2026-11-30,41292,41292,,Al Mudhaibi,,,30.9,synop-sec3,18.6,synop-sec3,7.2,obs,24
+2026-11-30,41293,41293,,Bidiya,,,29.7,synop-sec3,0.0,synop-sec3,4.6,obs,24
+2026-11-30,41295,41295,,Yaaloni,,,30.1,synop-sec3,0.0,synop-sec3,5.7,obs,24
+2026-11-30,41301,41301,,Haima,,,30.6,synop-sec3,-95.2,synop-sec3,5.7,obs,24
+2026-11-30,41315,41315,,Qairoon Hairiti,,,26.7,synop-sec3,17.5,synop-sec3,4.1,obs,24
+2026-11-30,41437,41437,OYAT,Ataq Arpt,,,28,obs-hourly,19,obs-hourly,6.2,obs,14
+2026-11-30,41452,41452,OYIB,Ibb,,,,,,,3.1,obs,2
+2026-11-30,41480,41480,OYAA,Aden Intl,,,30,obs-hourly,28,obs-hourly,8.7,obs,28
+2026-11-30,41506,41506,,Chitral,,,19.7,synop-sec3,2.6,synop-sec3,3.1,obs,8
+2026-11-30,41515,41515,,Drosh,,,20.7,synop-sec3,6.5,synop-sec3,0.0,obs,8
+2026-11-30,41518,41518,,Bunji,,,18.9,synop-sec3,3.9,synop-sec3,1.0,obs,8
+2026-11-30,41519,41519,,Chillas,,,21.0,synop-sec3,6.8,synop-sec3,1.0,obs,8
+2026-11-30,41523,41523,,Saidu Sharif,,,21.5,synop-sec3,4.0,synop-sec3,2.1,obs,8
+2026-11-30,41529,41529,,Peshawar,,,23.5,synop-sec3,7.2,synop-sec3,1.0,obs,5
+2026-11-30,41535,41535,,Kakul,,,21.2,synop-sec3,5.5,synop-sec3,1.0,obs,8
+2026-11-30,41536,41536,,Balakot,,,22.0,synop-sec3,4.8,synop-sec3,0.0,obs,8
+2026-11-30,41560,41560,,Parachinar,,,20.0,synop-sec3,7.0,synop-sec3,1.0,obs,8
+2026-11-30,41565,41565,,Cherat,,,20.5,synop-sec3,8.0,synop-sec3,4.1,obs,8
+2026-11-30,41573,41573,,Murree,,,18.0,synop-sec3,4.2,synop-sec3,2.1,obs,8
+2026-11-30,41598,41598,,Jhelum,,,24.8,synop-sec3,8.7,synop-sec3,0.0,obs,8
+2026-11-30,41630,41630,,Faisalabad,,,24.2,synop-sec3,10.0,synop-sec3,1.0,obs,8
+2026-11-30,41678,41678,,Bahawalnagar,,,27.5,synop-sec3,10.5,synop-sec3,1.0,obs,8
+2026-11-30,41696,41696,,Kalat,,,20.0,synop-sec3,1.0,synop-sec3,1.0,obs,8
+2026-11-30,41710,41710,,Nokkundi,,,28.0,synop-sec3,14.0,synop-sec3,2.1,obs,8
+2026-11-30,41712,41712,,Dal Bandin,,,28.0,synop-sec3,8.5,synop-sec3,1.0,obs,7
+2026-11-30,41718,41718,,Khanpur,,,27.5,synop-sec3,10.7,synop-sec3,0.0,obs,8
+2026-11-30,41744,41744,,Khuzdar,,,26.0,synop-sec3,9.0,synop-sec3,0.0,obs,7
+2026-11-30,41768,41768,,Chhor,,,32.5,synop-sec3,10.5,synop-sec3,4.1,obs,8
+2026-11-30,LLBG,40180,LLBG,Ben Gurion,,,23,obs-hourly,15,obs-hourly,6.7,obs,48
+2026-11-30,LLER,,LLER,Eilat/Ramone Arpt,,,27,obs-hourly,13,obs-hourly,6.7,obs,20
+2026-11-30,LLHA,40155,LLHA,Haifa,,,23,obs-hourly,16,obs-hourly,5.7,obs,18
+2026-11-30,LLIB,,LLIB,Mahanaim I Ben Yaakov,,,21,obs-hourly,11,obs-hourly,5.1,obs,13
+2026-11-30,LTAB,17131,LTAB,Guvercinlik,,,13.1,synop-sec3,3.4,synop-sec3,5.1,obs,8
+2026-11-30,LTAC,17128,LTAC,Esenboga,,,11.6,synop-sec3,3.7,synop-sec3,7.7,obs,56
+2026-11-30,LTAD,17129,LTAD,Etimesgut,,,13.7,synop-sec3,4.5,synop-sec3,3.6,obs,8
+2026-11-30,LTAF,17352,LTAF,Adana,,,18.8,synop-sec3,8.9,synop-sec3,7.2,obs,56
+2026-11-30,LTAG,17350,LTAG,Incirlik Ab,,,19.0,synop-sec3,8.8,synop-sec3,8.7,obs,56
+2026-11-30,LTAH,17190,LTAH,Afyon,,,12.0,synop-sec3,4.5,synop-sec3,2.1,obs,24
+2026-11-30,LTAI,17300,LTAI,Antalya,,,22.0,synop-sec3,11.0,synop-sec3,4.6,obs,56
+2026-11-30,LTAK,17370,LTAK,Iskenderun,0.2,synop-7RRRR,19.9,synop-sec3,14.3,synop-sec3,3.6,obs,24
+2026-11-30,LTAL,17074,LTAL,Kastamonu,,,7.8,synop-sec3,1.7,synop-sec3,6.2,obs,31
+2026-11-30,LTAN,17244,LTAN,Konya,,,12.4,synop-sec3,4.1,synop-sec3,6.7,obs,32
+2026-11-30,LTAO,17197,LTAO,Tulga,17.8,synop-7RRRR,5.3,synop-sec3,4.9,synop-sec3,1.0,obs,8
+2026-11-30,LTAP,17082,LTAP,Merzifon,,,11.5,synop-sec3,3.3,synop-sec3,9.3,obs,32
+2026-11-30,LTAY,,LTAY,Cardak,,,15,obs-hourly,3,obs-hourly,8.2,obs,24
+2026-11-30,LTAZ,17194,LTAZ,Kapadokya,,,12,obs-hourly,1,obs-hourly,4.1,obs,48
+2026-11-30,LTBA,17060,LTBA,Ataturk,4.0,synop-7RRRR,9.5,synop-sec3,6.0,synop-sec3,20.6,obs,56
+2026-11-30,LTBE,17116,LTBE,Bursa,0.3,synop-7RRRR,12.2,synop-sec3,8.2,synop-sec3,7.2,obs,24
+2026-11-30,LTBF,17150,LTBF,Balikesir,,,11.8,synop-sec3,7.8,synop-sec3,15.9,obs,32
+2026-11-30,LTBG,17115,LTBG,Bandirma,4.6,synop-7RRRR,11.3,synop-sec3,7.3,synop-sec3,20.6,obs,8
+2026-11-30,LTBH,17112,LTBH,Canakkale,9.8,synop-7RRRR,8.9,synop-sec3,3.1,synop-sec3,20.6,obs,48
+2026-11-30,LTBI,17124,LTBI,Eskisehir,,,12.1,synop-sec3,3.4,obs-hourly,4.6,obs,8
+2026-11-30,LTBJ,17219,LTBJ,Adnan Menderes,,,18.1,synop-sec3,9.6,synop-sec3,10.8,obs,56
+2026-11-30,LTBL,17218,LTBL,Cigli,,,18.8,synop-sec3,9.5,synop-sec3,13.4,obs,8
+2026-11-30,LTBM,17240,LTBM,Isparta,,,17.1,synop-sec3,7.5,synop-sec3,3.1,obs,24
+2026-11-30,LTBP,17119,LTBP,Yalova,,,14.1,synop-sec3,10.4,synop-sec3,8.7,obs,24
+2026-11-30,LTBQ,,LTBQ,Topel Arpt),,,11,obs-hourly,7,obs-hourly,11.8,obs,30
+2026-11-30,LTBR,17118,LTBR,Yenisehir,1.6,synop-7RRRR,11.1,synop-sec3,6.6,synop-sec3,5.7,obs,56
+2026-11-30,LTBS,17295,LTBS,Dalaman,1.6,synop-7RRRR,22.4,synop-sec3,11.0,synop-sec3,5.7,obs,57
+2026-11-30,LTBT,17184,LTBT,Akhisar,,,15.5,synop-sec3,7.1,synop-sec3,7.7,obs,24
+2026-11-30,LTBU,17054,LTBU,Corlu,,,6,obs-hourly,4,obs-hourly,23.1,obs,48
+2026-11-30,LTBV,17290,LTBV,Imsik,0.2,synop-7RRRR,22.5,synop-sec3,16.3,synop-sec3,3.1,obs,24
+2026-11-30,LTBY,,LTBY,Eskisehir/Polatkan Arpt,,,11,obs-hourly,2,obs-hourly,7.2,obs,24
+2026-11-30,LTCA,17202,LTCA,Elazig,26.2,synop-7RRRR,7.8,synop-sec3,6.3,synop-sec3,2.1,obs,33
+2026-11-30,LTCB,,LTCB,Ordu/Giresun Arpt,,,12,obs-hourly,8,obs-hourly,8.2,obs,24
+2026-11-30,LTCC,17280,LTCC,Diyarbakir,31.0,synop-7RRRR,9.3,synop-sec3,8.7,synop-sec3,3.1,obs,56
+2026-11-30,LTCD,17092,LTCD,Erzincan,9.6,synop-7RRRR,9.7,synop-sec3,4.4,synop-sec3,1.5,obs,32
+2026-11-30,LTCE,17096,LTCE,Erzurum,15.2,synop-7RRRR,5.1,synop-sec3,0.0,synop-sec3,4.1,obs,59
+2026-11-30,LTCG,17038,LTCG,Trabzon,,,15.5,synop-sec3,10.5,synop-sec3,9.3,obs,58
+2026-11-30,LTCI,17170,LTCI,Van,5.6,synop-7RRRR,9.9,synop-sec3,3.2,synop-sec3,3.6,obs,36
+2026-11-30,LTCJ,17282,LTCJ,Batman,21.1,synop-7RRRR,11.7,synop-sec3,9.1,synop-sec3,6.2,obs,72
+2026-11-30,LTCK,,LTCK,Muş Arpt,,,4,obs-hourly,2,obs-hourly,1.5,obs,18
+2026-11-30,LTCL,,LTCL,Siirt,,,12,obs-hourly,8,obs-hourly,6.7,obs,9
+2026-11-30,LTCM,,LTCM,Sinop Arpt,,,,,,,8.7,obs,4
+2026-11-30,LTCN,17255,LTCN,Kahramanmaras,,,11,obs-hourly,8,obs-hourly,2.6,obs,24
+2026-11-30,LTCP,17265,LTCP,Adiyaman,30.4,synop-7RRRR,11.4,synop-sec3,8.6,synop-sec3,6.2,obs,41
+2026-11-30,LTCR,17275,LTCR,Mardin,22.4,synop-7RRRR,10.5,synop-sec3,8.2,synop-sec3,11.8,obs,44
+2026-11-30,LTCS,17271,LTCS,Gap/Sanliurfa,45.2,synop-7RRRR,8.7,synop-sec3,8.3,synop-sec3,8.2,obs,56
+2026-11-30,LTCT,,LTCT,Igdir Airport,,,7,obs-hourly,3,obs-hourly,2.1,obs,24
+2026-11-30,LTCU,17203,LTCU,Bingol,32.6,synop-7RRRR,6.7,synop-sec3,3.5,synop-sec3,0.5,obs,24
+2026-11-30,LTCV,,LTCV,Sirnak Arpt,,,12,obs-hourly,10,obs-hourly,7.2,obs,24
+2026-11-30,LTCW,,LTCW,Yüksekova Arpt,,,5,obs-hourly,3,obs-hourly,3.6,obs,10
+2026-11-30,LTDA,,LTDA,Hatay,,,14,obs-hourly,7,obs-hourly,8.2,obs,24
+2026-11-30,LTDB,,LTDB,Tarsus/Çukurova Intl,,,19,obs-hourly,8,obs-hourly,5.7,obs,48
+2026-11-30,LTFB,17232,LTFB,Kusadasi,,,21.5,synop-sec3,11.1,synop-sec3,5.1,obs,33
+2026-11-30,LTFC,17241,LTFC,Suleyman Demirel,,,13.2,synop-sec3,3.9,synop-sec3,7.7,obs,56
+2026-11-30,LTFE,17291,LTFE,Milas Bodrum,,,22.1,synop-sec3,10.0,synop-sec3,4.1,obs,56
+2026-11-30,LTFG,,LTFG,Gazipasa Arpt,,,23,obs-hourly,11,obs-hourly,3.6,obs,24
+2026-11-30,LTFH,17031,LTFH,Carsamba,2.8,synop-7RRRR,11.3,synop-sec3,6.3,synop-sec3,10.3,obs,32
+2026-11-30,LTFJ,17063,LTFJ,Sabiha Gokcen,3.6,synop-7RRRR,9.7,synop-sec3,5.8,synop-sec3,17.0,obs,56
+2026-11-30,LTFK,,LTFK,Gokceada Arpt,,,,,,,19.5,obs,1
+2026-11-30,LTFM,,LTFM,Istanbul Arpt,,,8,obs-hourly,5,obs-hourly,21.1,obs,48
+2026-11-30,LTFO,,LTFO,Rize-Artvin Arpt,,,15,obs-hourly,10,obs-hourly,7.2,obs,24
+2026-11-30,OBBI,41150,OBBI,Bahrain Intl,,,27.0,synop-sec3,23.4,synop-sec3,3.6,obs,56
+2026-11-30,OEAB,41112,OEAB,Abha,,,23.2,synop-sec3,11.6,synop-sec3,5.1,obs,32
+2026-11-30,OEAH,40420,OEAH,Al Ahsa,,,28.8,synop-sec3,15.6,synop-sec3,2.1,obs,32
+2026-11-30,OEAO,40401,OEAO,Prince Abdulmajeed Bin Abdulaziz Airport / Alula Intl,,,28.0,synop-sec3,15.1,synop-sec3,11.3,obs,35
+2026-11-30,OEBA,41055,OEBA,Al Baha / King Saud Bin Abdulaziz,,,27.3,synop-sec3,16.7,synop-sec3,5.1,obs,32
+2026-11-30,OEBH,41084,OEBH,Bisha,,,29.5,synop-sec3,14.3,synop-sec3,5.1,obs,32
+2026-11-30,OEDF,,OEDF,Dammam/King Fahd Intl,,,31,obs-hourly,17,obs-hourly,4.6,obs,24
+2026-11-30,OEDM,40414,OEDM,Prince Salman Bin Abdulaziz / Al Dawadmi,,,27,obs-hourly,17,obs-hourly,8.2,obs,24
+2026-11-30,OEDR,40416,OEDR,King Abdulaziz Ab,,,28,obs-hourly,19,obs-hourly,3.1,obs,32
+2026-11-30,OEDW,40435,OEDW,Al-Dawadami,,,27.6,synop-sec3,17.0,synop-sec3,7.2,obs,8
+2026-11-30,OEGN,41140,OEGN,King Abdullah Bin Abdulaziz,,,32.1,synop-sec3,26.1,synop-sec3,5.1,obs,32
+2026-11-30,OEGS,,OEGS,Qassim Arpt,,,29,obs-hourly,16,obs-hourly,7.2,obs,24
+2026-11-30,OEGT,40360,OEGT,Guriat,,,25.5,synop-sec3,7.3,synop-sec3,7.2,obs,32
+2026-11-30,OEHL,40394,OEHL,Hail,,,25.8,synop-sec3,15.2,synop-sec3,10.3,obs,33
+2026-11-30,OEJN,41024,OEJN,King Abdulaziz Intl,,,34.5,synop-sec3,28.5,synop-sec3,6.7,obs,32
+2026-11-30,OEKJ,,OEKJ,Al Kharj/Sultan,,,26,obs-hourly,17,obs-hourly,5.7,obs,24
+2026-11-30,OEKM,41114,OEKM,King Khaled Ab,,,24.0,synop-sec3,12.3,synop-sec3,5.7,obs,32
+2026-11-30,OEMA,40430,OEMA,Prince Mohammad Bin Abdulaziz,,,32.6,synop-sec3,17.0,synop-sec3,11.8,obs,34
+2026-11-30,OENG,41128,OENG,Nejran,,,28.0,synop-sec3,12.0,synop-sec3,5.1,obs,32
+2026-11-30,OENN,,OENN,Neom Bay Arpt,,,28,obs-hourly,19,obs-hourly,5.7,obs,17
+2026-11-30,OEPA,40373,OEPA,Al Qaisumah Intl,,,27.0,synop-sec3,18.2,synop-sec3,8.7,obs,32
+2026-11-30,OEPS,,OEPS,Al-Kharj/Sultan Arpt,,,26,obs-hourly,17,obs-hourly,6.2,obs,24
+2026-11-30,OERF,40362,OERF,Rafha,,,28.5,synop-sec3,20.3,synop-sec3,10.3,obs,32
+2026-11-30,OERK,40437,OERK,King Khaled Intl,,,26.1,synop-sec3,16.6,synop-sec3,3.6,obs,32
+2026-11-30,OERR,40357,OERR,Arar,,,25.4,synop-sec3,14.7,synop-sec3,6.7,obs,34
+2026-11-30,OESH,41136,OESH,Sharurah,,,30.0,synop-sec3,18.0,synop-sec3,6.7,obs,32
+2026-11-30,OESK,40361,OESK,Al Jouf,,,28.1,synop-sec3,13.5,synop-sec3,18.0,obs,36
+2026-11-30,OETB,40375,OETB,Tabuk / Prince Sultan Bin Abdulaziz,,,26.5,synop-sec3,13.0,synop-sec3,6.2,obs,32
+2026-11-30,OETF,41036,OETF,Taif,,,27.0,synop-sec3,15.0,synop-sec3,5.1,obs,32
+2026-11-30,OETR,40356,OETR,Turaif,,,23.0,synop-sec3,7.0,synop-sec3,8.2,obs,32
+2026-11-30,OEWD,41061,OEWD,Wadi Al Dawasir,,,28.6,synop-sec3,15.0,synop-sec3,8.7,obs,32
+2026-11-30,OEWJ,40400,OEWJ,Wejh,,,28.4,synop-sec3,19.4,synop-sec3,11.8,obs,33
+2026-11-30,OEYN,40439,OEYN,Yenbo / Prince Abdulmohsin Bin Abdulaziz,,,33.0,synop-sec3,20.0,synop-sec3,8.2,obs,34
+2026-11-30,OIAA,40831,OIAA,Abadan,,,26.9,synop-sec3,18.5,synop-sec3,3.0,obs,8
+2026-11-30,OIAG,40833,OIAG,Aghajari,0.0,synop-7RRRR,29.1,synop-sec3,14.7,synop-sec3,3.0,obs,13
+2026-11-30,OIAH,40835,OIAH,Gachsaran,0.0,synop-7RRRR,25.1,synop-sec3,12.7,synop-sec3,3.0,obs,24
+2026-11-30,OIAI,40812,OIAI,Shahid Asyaee,0.0,synop-7RRRR,25.6,synop-sec3,13.4,synop-sec3,2.0,obs,24
+2026-11-30,OIAW,40811,OIAW,Ahwaz,0.0,synop-7RRRR,26.2,synop-sec3,12.6,synop-sec3,2.0,obs,8
+2026-11-30,OIBB,40858,OIBB,Bushehr,0.0,synop-7RRRR,28.4,synop-sec3,17.9,synop-sec3,3.0,obs,24
+2026-11-30,OIBL,40883,OIBL,Bandar Lengeh,0.0,synop-7RRRR,29.2,synop-sec3,21.3,synop-sec3,2.0,obs,22
+2026-11-30,OICC,40766,OICC,Shahid Ashrafi Esfahani,2.5,synop-7RRRR,19.6,synop-sec3,8.3,synop-sec3,6.0,obs,8
+2026-11-30,OICS,40747,OICS,Sanandaj,1.8,synop-7RRRR,16.4,synop-sec3,7.6,synop-sec3,5.0,obs,8
+2026-11-30,OIFK,40785,OIFK,Kashan,0.0,synop-7RRRR,22.0,synop-sec3,7.8,synop-sec3,6.0,obs,24
+2026-11-30,OIFM,40800,OIFM,Esfahan Shahid Beheshti Intl,0.0,synop-7RRRR,19.0,synop-sec3,4.2,synop-sec3,2.0,obs,24
+2026-11-30,OIFS,40798,OIFS,Shahre Kord,0.0,synop-7RRRR,16.1,synop-sec3,3.4,synop-sec3,4.0,obs,8
+2026-11-30,OIGG,40719,OIGG,Rasht / Sardar E Jangal,,,14.8,synop-sec3,12.0,synop-sec3,3.0,obs,8
+2026-11-30,OIHR,40769,OIHR,Arak,0.0,synop-7RRRR,16.5,synop-sec3,5.2,synop-sec3,2.0,obs,24
+2026-11-30,OIIE,40730,OIIE,Imam Khomeini Intl,0.9,synop-7RRRR,19.9,synop-sec3,5.0,synop-sec3,3.0,obs,24
+2026-11-30,OIII,40754,OIII,Mehrabad Intl,0.0,synop-7RRRR,19.2,synop-sec3,9.5,synop-sec3,3.0,obs,8
+2026-11-30,OIIK,40731,OIIK,Ghazvin,0.0,synop-7RRRR,18.0,synop-sec3,6.7,synop-sec3,3.0,obs,23
+2026-11-30,OIIS,40757,OIIS,Semnan,0.0,synop-7RRRR,19.1,synop-sec3,9.7,synop-sec3,2.0,obs,24
+2026-11-30,OIKB,40875,OIKB,Bandar Abbas Intl,0.1,synop-7RRRR,30.6,synop-sec3,21.4,synop-sec3,5.0,obs,22
+2026-11-30,OIKK,40841,OIKK,Kerman,0.0,synop-7RRRR,22.7,synop-sec3,4.2,synop-sec3,6.0,obs,8
+2026-11-30,OIKM,40854,OIKM,Bam,0.0,synop-7RRRR,27.9,synop-sec3,14.5,synop-sec3,3.0,obs,23
+2026-11-30,OIMB,40809,OIMB,Birjand,0.0,synop-7RRRR,24.0,synop-sec3,10.6,synop-sec3,5.0,obs,8
+2026-11-30,OIMD,40778,OIMD,Gonabad,0.0,synop-7RRRR,20.3,synop-sec3,8.9,synop-sec3,2.0,obs,24
+2026-11-30,OIMH,40762,OIMH,Torbat-Heydarieh,0.0,synop-7RRRR,10.3,synop-sec3,6.7,synop-sec3,2.0,obs,24
+2026-11-30,OIMM,40745,OIMM,Mashhad Intl / Shahid Hashemi Nejad Intl,0.0,synop-7RRRR,20.8,synop-sec3,6.4,synop-sec3,4.0,obs,8
+2026-11-30,OIMN,40723,OIMN,Bojnord,0.0,synop-7RRRR,19.0,synop-sec3,2.0,synop-sec3,2.0,obs,8
+2026-11-30,OIMS,40743,OIMS,Sabzevar,0.0,synop-7RRRR,21.3,synop-sec3,8.7,synop-sec3,4.0,obs,24
+2026-11-30,OIMT,40791,OIMT,Tabas,0.0,synop-7RRRR,25.2,synop-sec3,12.6,synop-sec3,3.0,obs,24
+2026-11-30,OING,40738,OING,Gorgan,0.0,synop-7RRRR,18.5,synop-sec3,6.6,synop-sec3,3.0,obs,8
+2026-11-30,OINK,40735,OINK,Gonbad Ghabus,0.0,synop-7RRRR,16.3,synop-sec3,8.5,synop-sec3,9.0,obs,24
+2026-11-30,OINR,40732,OINR,Ramsar,0.0,synop-7RRRR,18.8,synop-sec3,11.5,synop-sec3,3.0,obs,24
+2026-11-30,OINZ,40788,OINZ,Sari Dasht E Naz,0.0,synop-7RRRR,19.4,synop-sec3,9.9,synop-sec3,4.0,obs,24
+2026-11-30,OISA,40818,OISA,Abadeh,0.0,synop-7RRRR,19.9,synop-sec3,6.0,synop-sec3,3.0,obs,24
+2026-11-30,OISF,40859,OISF,Fasa,0.0,synop-7RRRR,23.0,synop-sec3,5.4,synop-sec3,4.0,obs,10
+2026-11-30,OISS,40848,OISS,Shiraz Shahid Dastghaib Intl,0.0,synop-7RRRR,21.2,synop-sec3,6.2,synop-sec3,0.0,obs,8
+2026-11-30,OITK,40703,OITK,Khoy,0.8,synop-7RRRR,9.8,synop-sec3,3.9,synop-sec3,3.0,obs,23
+2026-11-30,OITM,40713,OITM,Maragheh,,,16.8,synop-sec3,7.8,synop-sec3,4.0,obs,24
+2026-11-30,OITR,40712,OITR,Uromiyeh,2.1,synop-7RRRR,10.1,synop-sec3,3.6,synop-sec3,2.0,obs,8
+2026-11-30,OITS,40727,OITS,Saghez,0.7,synop-7RRRR,16.5,synop-sec3,6.2,synop-sec3,5.0,obs,23
+2026-11-30,OITT,40706,OITT,Tabriz Intl,2.1,synop-7RRRR,12.2,synop-sec3,6.6,synop-sec3,4.0,obs,8
+2026-11-30,OITZ,40729,OITZ,Zanjan,0.1,synop-7RRRR,18.7,synop-sec3,7.3,synop-sec3,4.0,obs,24
+2026-11-30,OIYY,40821,OIYY,Yazd Shahid Sadooghi,0.0,synop-7RRRR,22.9,synop-sec3,8.9,synop-sec3,3.0,obs,8
+2026-11-30,OIZB,40829,OIZB,Zabol,0.0,synop-7RRRR,27.2,synop-sec3,7.0,synop-sec3,3.0,obs,11
+2026-11-30,OIZH,40856,OIZH,Zahedan Intl,0.0,synop-7RRRR,24.3,synop-sec3,9.1,synop-sec3,4.0,obs,8
+2026-11-30,OIZJ,40893,OIZJ,Jask,0.0,synop-7RRRR,27.2,synop-sec3,22.7,synop-sec3,5.0,obs,22
+2026-11-30,OIZK,40870,OIZK,Khash,0.0,synop-7RRRR,24.5,synop-sec3,8.2,synop-sec3,5.0,obs,24
+2026-11-30,OJAI,40272,OJAI,Queen Alia Intl,,,21.0,synop-sec3,6.0,synop-sec3,6.2,obs,32
+2026-11-30,OJAM,40270,OJAM,Marka Intl,,,20.0,synop-sec3,9.4,synop-sec3,7.7,obs,32
+2026-11-30,OJAQ,40340,OJAQ,Aqaba King Hussein Intl,,,28.2,synop-sec3,13.4,synop-sec3,7.2,obs,32
+2026-11-30,OJBD,40255,OJBD,Irbid (Met),,,,,,,2.1,obs,8
+2026-11-30,OJHF,40260,OJHF,Prince Hasan,,,,,,,4.1,obs,8
+2026-11-30,OJMF,40265,OJMF,King Hussein,,,21.4,synop-sec3,6.0,synop-sec3,6.2,obs,7
+2026-11-30,OJMN,40310,OJMN,Ma'An,,,20.8,synop-sec3,4.6,synop-sec3,6.7,obs,8
+2026-11-30,OKAS,,OKAS,Ali Al Salem Ab,,,29.1,obs-hourly,18.9,obs-hourly,5.1,obs,24
+2026-11-30,OKBK,40582,OKBK,Kuwait Intl,,,28.7,synop-sec3,10.6,synop-sec3,5.1,obs,8
+2026-11-30,OMAA,41217,OMAA,Abu Dhabi Intl / Zayed Intl,,,31.2,synop-sec3,21.1,synop-sec3,5.7,obs,57
+2026-11-30,OMAD,41216,OMAD,Al Bateen Executive,,,30.5,synop-sec3,22.1,synop-sec3,4.6,obs,55
+2026-11-30,OMAL,41218,OMAL,Al Ain Intl,,,30.1,synop-sec3,20.0,synop-sec3,7.2,obs,56
+2026-11-30,OMDB,41194,OMDB,Dubai Intl,,,31.5,synop-sec3,24.3,synop-sec3,6.7,obs,55
+2026-11-30,OMDW,,OMDW,Dubai/Al Maktoum Intl,,,31,obs-hourly,19,obs-hourly,6.7,obs,46
+2026-11-30,OMFJ,41198,OMFJ,Fujairah Intl,,,28.1,synop-sec3,24.3,synop-sec3,4.6,obs,62
+2026-11-30,OMRK,41184,OMRK,Ras Al Khaimah Intl,,,31.1,synop-sec3,25.3,synop-sec3,6.2,obs,54
+2026-11-30,OMSJ,41196,OMSJ,Sharjah Intl,,,31.1,synop-sec3,21.0,synop-sec3,7.2,obs,56
+2026-11-30,OOAD,,OOAD,Adam Airbase,,,29,obs-hourly,19,obs-hourly,6.2,obs,24
+2026-11-30,OOBR,41244,OOBR,Buraimi (Aut),1.2,synop-7RRRR,30.6,synop-sec3,20.5,synop-sec3,4.6,obs,24
+2026-11-30,OODQ,,OODQ,Duqm Intl,,,27,obs-hourly,24,obs-hourly,5.7,obs,24
+2026-11-30,OOFD,41262,OOFD,Fahud (Aut),,,,,-82.6,synop-sec3,4.1,obs,24
+2026-11-30,OOKB,,OOKB,Khassab Arpt,,,29,obs-hourly,25,obs-hourly,8.7,obs,24
+2026-11-30,OOMA,41288,OOMA,Masirah,,,28.8,synop-sec3,-85.1,synop-sec3,6.2,obs,24
+2026-11-30,OOSA,41316,OOSA,Salalah,,,29.8,synop-sec3,23.0,synop-sec3,4.6,obs,48
+2026-11-30,OOSH,,OOSH,Suhar Intl,,,28,obs-hourly,22,obs-hourly,5.7,obs,21
+2026-11-30,OOSQ,41254,OOSQ,Saiq,,,,,,,2.6,obs,24
+2026-11-30,OOSR,41268,OOSR,Sur,,,27.7,obs-hourly,-98.4,synop-sec3,7.7,obs,24
+2026-11-30,OOTH,41314,OOTH,Thumrait,,,29.7,synop-sec3,17.1,synop-sec3,4.6,obs,8
+2026-11-30,OPDI,41624,OPDI,D I Khan,,,25.5,synop-sec3,10.5,synop-sec3,1.0,obs,8
+2026-11-30,OPFA,,OPFA,Faisalabad Intl,,,24,obs-hourly,11,obs-hourly,2.1,obs,48
+2026-11-30,OPGD,41757,OPGD,Gwadar,,,29.5,synop-sec3,15.5,synop-sec3,5.1,obs,8
+2026-11-30,OPGT,41516,OPGT,Gilgit,,,19.0,synop-sec3,-1.5,synop-sec3,2.1,obs,8
+2026-11-30,OPGW,,OPGW,New Gwadar Intl,,,29,obs-hourly,16,obs-hourly,5.1,obs,41
+2026-11-30,OPIS,,OPIS,Islamabad/Gandhara Intl,,,22,obs-hourly,7,obs-hourly,4.1,obs,48
+2026-11-30,OPJA,41715,OPJA,Shahbaz Ab,,,27.0,synop-sec3,13.0,synop-sec3,1.0,obs,8
+2026-11-30,OPJI,41756,OPJI,Jiwani,,,29.5,synop-sec3,15.0,synop-sec3,3.1,obs,8
+2026-11-30,OPKC,41780,OPKC,Jinnah Intl,,,31.5,synop-sec3,19.6,synop-sec3,9.8,obs,55
+2026-11-30,OPKD,41764,OPKD,Hyderabad Airport,,,29.0,synop-sec3,19.0,synop-sec3,7.2,obs,8
+2026-11-30,OPLA,41641,OPLA,Allama Iqbal Intl,,,25,obs-hourly,11,obs-hourly,2.1,obs,48
+2026-11-30,OPLH,41640,OPLH,Lahore City,,,25.5,synop-sec3,11.0,synop-sec3,1.0,obs,8
+2026-11-30,OPMT,41675,OPMT,Multan Intl,,,25.2,synop-sec3,11.8,synop-sec3,0.0,obs,56
+2026-11-30,OPNH,41749,OPNH,Nawabshah,,,29.5,synop-sec3,13.0,synop-sec3,5.1,obs,8
+2026-11-30,OPPG,41739,OPPG,Panjgur,,,29.0,synop-sec3,12.0,synop-sec3,3.1,obs,8
+2026-11-30,OPPI,41759,OPPI,Pasni,,,29.5,synop-sec3,14.5,synop-sec3,1.0,obs,8
+2026-11-30,OPPS,,OPPS,Peshawar/Khan Intl,,,23,obs-hourly,9,obs-hourly,0.0,obs,48
+2026-11-30,OPQT,41660,OPQT,Quetta,,,21.0,synop-sec3,2.5,synop-sec3,3.1,obs,8
+2026-11-30,OPRN,41571,OPRN,Chaklala,,,23.5,synop-sec3,9.5,synop-sec3,2.1,obs,8
+2026-11-30,OPSB,41697,OPSB,Sibi,,,29.5,synop-sec3,11.0,synop-sec3,0.0,obs,8
+2026-11-30,OPSD,41517,OPSD,Skardu,,,10.6,synop-sec3,-7.0,synop-sec3,0.0,obs,8
+2026-11-30,OPST,41599,OPST,Sialkot,,,24,obs-hourly,9,obs-hourly,2.1,obs,48
+2026-11-30,OPXG,41600,OPXG,Sialkot City,,,24.7,synop-sec3,9.3,synop-sec3,0.0,obs,8
+2026-11-30,OPXK,41785,OPXK,Badin,,,29.5,synop-sec3,13.7,synop-sec3,3.1,obs,8
+2026-11-30,OPXL,41685,OPXL,Bar Khan,,,23.5,synop-sec3,10.5,synop-sec3,1.0,obs,8
+2026-11-30,OPXM,41700,OPXM,Bahawalpur City,,,26.2,synop-sec3,12.3,synop-sec3,0.0,obs,8
+2026-11-30,OPXO,41508,OPXO,Dir,,,21.0,synop-sec3,1.5,synop-sec3,1.0,obs,8
+2026-11-30,OPXV,41746,OPXV,Padidan,,,27.5,synop-sec3,13.5,synop-sec3,2.1,obs,8
+2026-11-30,OPXX,41725,OPXX,Rohri,,,28.0,synop-sec3,14.0,synop-sec3,2.1,obs,8
+2026-11-30,OPZB,41620,OPZB,Zhob,,,25.5,synop-sec3,6.0,synop-sec3,1.0,obs,8
+2026-11-30,ORBI,40650,ORBI,Baghdad Intl Airport,,,23,obs-hourly,16,obs-hourly,9.3,obs,25
+2026-11-30,ORER,,ORER,Erbil Intl,,,20,obs-hourly,13,obs-hourly,9.8,obs,24
+2026-11-30,ORKK,40621,ORKK,Kirkuk Ab,,,21,obs-hourly,14,obs-hourly,18.5,obs,24
+2026-11-30,ORMM,40689,ORMM,Basrah Intl,,,26,obs-hourly,18,obs-hourly,6.2,obs,24
+2026-11-30,ORNI,40670,ORNI,Najaf,,,25,obs-hourly,17,obs-hourly,12.3,obs,24
+2026-11-30,ORSJ,,ORSJ,Talabani Intl,,,18,obs-hourly,10,obs-hourly,9.3,obs,26
+2026-11-30,OSAP,40007,OSAP,Aleppo Intl,4.8,synop-7RRRR,12.2,synop-sec3,7.4,synop-sec3,4.1,obs,28
+2026-11-30,OSDI,40080,OSDI,Damascus Intl,,,19.4,synop-sec3,4.8,synop-sec3,4.6,obs,27
+2026-11-30,OSDZ,40045,OSDZ,Deir Zzor,3.0,synop-7RRRR,15.4,synop-sec3,8.0,synop-sec3,10.3,obs,28
+2026-11-30,OTBD,41170,OTBD,Doha Intl,,,27.5,synop-sec3,21.5,synop-sec3,4.1,obs,56
+2026-11-30,OTBH,,OTBH,Al Udeid Ab,,,28.7,obs-hourly,20.9,obs-hourly,5.7,obs,25
+2026-11-30,OTHH,,OTHH,Doha / Hamad Intl,,,28,obs-hourly,20,obs-hourly,4.1,obs,24
+2026-11-30,OYRN,,OYRN,Mukalla/Ryan Arpt,,,30,obs-hourly,24,obs-hourly,6.2,obs,24
+2026-11-30,OYSY,,OYSY,Sayun Arpt,,,29,obs-hourly,16,obs-hourly,2.1,obs,13
+2026-11-30,UAAA,36872,UAAA,Almaty,,,6,obs-hourly,2,obs-hourly,4.1,obs,48
+2026-11-30,UAAH,,UAAH,Balkhash Arpt,,,-3,obs-hourly,-6,obs-hourly,4.1,obs,25
+2026-11-30,UAAT,,UAAT,Taldykorgan Arpt,,,3,obs-hourly,0,obs-hourly,4.1,obs,27
+2026-11-30,UACC,35188,UACC,Astana Intl,,,-5.1,synop-sec3,-9.4,synop-sec3,7.2,obs,65
+2026-11-30,UACK,,UACK,Kokshetau Airport,,,-7,obs-hourly,-14,obs-hourly,5.1,obs,24
+2026-11-30,UACP,28676,UACP,Petropavlovsk,,,-8.1,synop-sec3,-14.0,synop-sec3,5.1,obs,35
+2026-11-30,UADD,,UADD,Taraz,,,5,obs-hourly,1,obs-hourly,4.1,obs,48
+2026-11-30,UAII,38328,UAII,Shymkent,,,11.2,synop-sec3,5.2,synop-sec3,4.1,obs,56
+2026-11-30,UAIT,,UAIT,Turkistan Arpt,,,10,obs-hourly,3,obs-hourly,4.1,obs,48
+2026-11-30,UAKD,35671,UAKD,Zhezkazgan,,,-4.8,synop-sec3,-15.5,synop-sec3,5.1,obs,38
+2026-11-30,UAKK,35394,UAKK,Karaganda,,,-6.7,synop-sec3,-11.0,synop-sec3,8.2,obs,63
+2026-11-30,UAOO,38062,UAOO,Kyzylorda,,,6.8,synop-sec3,-0.4,synop-sec3,5.1,obs,51
+2026-11-30,UARR,35108,UARR,Uralsk,,,-4.2,synop-sec3,-13.8,synop-sec3,4.1,obs,58
+2026-11-30,UASK,,UASK,Ust Kamenogorsk,,,-4,obs-hourly,-12,obs-hourly,8.7,obs,45
+2026-11-30,UASP,36003,UASP,Pavlodar,,,-3.8,synop-sec3,-9.6,synop-sec3,8.2,obs,52
+2026-11-30,UASS,,UASS,Semey Arpt,,,-1,obs-hourly,-9,obs-hourly,8.2,obs,30
+2026-11-30,UATA,35746,UATA,Aralsk,,,-2.3,synop-sec3,-10.4,synop-sec3,5.0,obs,8
+2026-11-30,UATE,38001,UATE,Aktau,,,2.4,synop-sec3,0.5,synop-sec3,15.0,obs,58
+2026-11-30,UATG,,UATG,Atyrau,,,-2,obs-hourly,-6,obs-hourly,7.2,obs,48
+2026-11-30,UATT,35229,UATT,Aktyubinsk / Aktobe,,,-3.2,synop-sec3,-11.0,synop-sec3,5.1,obs,56
+2026-11-30,UAUU,28952,UAUU,Kostanay,,,-7.4,synop-sec3,-13.0,synop-sec3,5.1,obs,49
+2026-11-30,UBBB,37864,UBBB,Heydar Aliyev,,,12.9,synop-sec3,9.6,obs-hourly,8.2,obs,56
+2026-11-30,UBBF,37907,UBBF,Fuzuli,,,9,obs-hourly,7,obs-hourly,4.1,obs,48
+2026-11-30,UBBG,,UBBG,Gyanca Intl,,,9,obs-hourly,6,obs-hourly,4.1,obs,48
+2026-11-30,UBBL,37985,UBBL,Lankaran,,,13,obs-hourly,10.8,obs-hourly,3.6,obs,31
+2026-11-30,UBBN,,UBBN,Nakhchivan Arpt,,,9,obs-hourly,4,obs-hourly,3.1,obs,56
+2026-11-30,UBBQ,,UBBQ,Gabala,,,12,obs-hourly,7,obs-hourly,2.1,obs,27
+2026-11-30,UBBY,37575,UBBY,Zakatala,,,9.2,synop-sec3,5.6,synop-sec3,2.1,obs,29
+2026-11-30,UBBZ,,UBBZ,Zangilan Intl,,,9,obs-hourly,7,obs-hourly,3.1,obs,48
+2026-11-30,UBEE,,UBEE,Yevlakh Arpt,,,11,obs-hourly,9,obs-hourly,1.5,obs,18
+2026-11-30,UBLC,,UBLC,Lachin Intl,,,10,obs-hourly,0,obs-hourly,4.1,obs,51
+2026-11-30,UBTT,,UBTT,Zabrat Arpt,,,13,obs-hourly,10,obs-hourly,4.1,obs,12
+2026-11-30,UDSG,,UDSG,Gyumri/Shirak Intl,,,6,obs-hourly,0,obs-hourly,2.6,obs,55
+2026-11-30,UDYZ,,UDYZ,Zvartnots,,,8,obs-hourly,3,obs-hourly,2.1,obs,53
+2026-11-30,UGAM,,UGAM,Ambrolauri Arpt,,,11,obs-hourly,5,obs-hourly,3.1,obs,48
+2026-11-30,UGKO,,UGKO,Kopitnari,,,15,obs-hourly,7,obs-hourly,2.6,obs,48
+2026-11-30,UGMM,37541,UGMM,Muhrani,,,10.1,synop-sec3,4.5,synop-sec3,,,8
+2026-11-30,UGMS,,UGMS,Mestia,,,9,obs-hourly,0,obs-hourly,2.6,obs,48
+2026-11-30,UGSB,37484,UGSB,Batumi,,,16,obs-hourly,10,obs-hourly,8.2,obs,48
+2026-11-30,UGTB,,UGTB,Tbilisi Intl,,,10,obs-hourly,5,obs-hourly,3.1,obs,48
+2026-11-30,UTAA,38880,UTAA,Ashgabat,,,16.4,synop-sec3,6.0,synop-sec3,4.1,obs,32
+2026-11-30,UTAE,38911,UTAE,Kerki Intl,,,21.0,synop-sec3,5.0,synop-sec3,4.1,obs,31
+2026-11-30,UTAK,,UTAK,Turkmenbashi,,,17,obs-hourly,8,obs-hourly,4.1,obs,24
+2026-11-30,UTAM,,UTAM,Mary,,,19,obs-hourly,6,obs-hourly,3.1,obs,25
+2026-11-30,UTAN,,UTAN,Balkanabat Intl,,,16,obs-hourly,5,obs-hourly,4.1,obs,23
+2026-11-30,UTAT,,UTAT,Dashoguz,,,12,obs-hourly,3,obs-hourly,6.2,obs,24
+2026-11-30,UTAV,,UTAV,Türkmenabat Arpt,,,18,obs-hourly,4,obs-hourly,4.1,obs,25
+2026-11-30,UTDD,38836,UTDD,Dushanbe,,,19.9,synop-sec3,8.2,synop-sec3,2.0,obs,56
+2026-11-30,UTDK,,UTDK,Kulob Arpt,,,19,obs-hourly,10,obs-hourly,5.1,obs,48
+2026-11-30,UTDL,,UTDL,Khujand Arpt,,,13,obs-hourly,6,obs-hourly,8.2,obs,48
+2026-11-30,UTDT,,UTDT,Qurghonteppa Intl,,,19,obs-hourly,6,obs-hourly,2.1,obs,48
+2026-11-30,UTED,38579,UTED,Dzizak,,,12.2,synop-sec3,3.8,synop-sec3,2.0,obs,8
+2026-11-30,UTFA,38475,UTFA,Andizhan Airport,,,12.8,synop-sec3,3.0,synop-sec3,3.0,obs,8
+2026-11-30,UTFF,38618,UTFF,Fergana Airport,,,12.7,synop-sec3,3.9,synop-sec3,1.0,obs,8
+2026-11-30,UTFN,38611,UTFN,Namangan,,,13.4,synop-sec3,5.3,synop-sec3,2.0,obs,8
+2026-11-30,UTSA,38567,UTSA,Navoi,,,16.5,synop-sec3,3.8,synop-sec3,2.0,obs,8
+2026-11-30,UTSM,38413,UTSM,Tamdy-Bulak,,,9.2,synop-sec3,2.4,synop-sec3,3.0,obs,8
+2026-11-30,UTSS,38696,UTSS,Samarkand,,,16.9,synop-sec3,5.0,synop-sec3,2.0,obs,8
+2026-11-30,UTST,38927,UTST,Termez,,,20.6,synop-sec3,6.1,synop-sec3,3.0,obs,8
+2026-11-30,UTTT,38457,UTTT,Yuzhny / Tashkent Islam Karimov Intl,,,12.2,synop-sec3,7.2,synop-sec3,1.0,obs,8
+2026-11-30,UZNN,,UZNN,Nukus Arpt,,,13,obs-hourly,3,obs-hourly,5.1,obs,48
+2026-11-30,UZNU,,UZNU,Urgench Arpt,,,11,obs-hourly,2,obs-hourly,5.1,obs,48
+2026-11-30,UZSB,,UZSB,Bukhara Arpt,,,16,obs-hourly,3,obs-hourly,4.1,obs,48
+2026-11-30,UZSK,,UZSK,Karshi Arpt,,,18,obs-hourly,6,obs-hourly,4.1,obs,48
+2026-11-30,UZTP,,UZTP,Tashkent-Khumo Intl,,,12,obs-hourly,5,obs-hourly,2.1,obs,45
