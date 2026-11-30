@@ -1,0 +1,126 @@
+{
+  "schema": 1,
+  "models": {
+    "arpegew": {
+      "domain": "meteofrance_arpege_world025",
+      "grid": [
+        1440,
+        721,
+        -90,
+        -180,
+        0.25,
+        0.25
+      ],
+      "res": "0.25°",
+      "name": "ARPEGE Global",
+      "producer": "Météo-France",
+      "native_step": 1
+    },
+    "jmaw": {
+      "domain": "jma_gsm",
+      "grid": [
+        720,
+        361,
+        -90,
+        -180,
+        0.5,
+        0.5
+      ],
+      "res": "0.5°",
+      "name": "JMA GSM Global",
+      "producer": "JMA",
+      "native_step": 6
+    },
+    "cmaw": {
+      "domain": "cma_grapes_global",
+      "grid": [
+        2880,
+        1440,
+        -89.9375,
+        -180,
+        0.125,
+        0.125
+      ],
+      "res": "0.125°",
+      "name": "CMA GRAPES Global",
+      "producer": "CMA",
+      "native_step": 3
+    },
+    "aifsw": {
+      "domain": "ecmwf_aifs025_single",
+      "grid": [
+        1440,
+        721,
+        -90,
+        -180,
+        0.25,
+        0.25
+      ],
+      "res": "0.25°",
+      "name": "ECMWF AIFS Global",
+      "producer": "ECMWF",
+      "native_step": 6
+    },
+    "aigfsw": {
+      "domain": "ncep_aigfs025",
+      "grid": [
+        1440,
+        721,
+        -90,
+        -180,
+        0.25,
+        0.25
+      ],
+      "res": "0.25°",
+      "name": "AIGFS Global",
+      "producer": "NOAA/NCEP",
+      "native_step": 6
+    },
+    "graphcast": {
+      "domain": "ncep_gfs_graphcast025",
+      "grid": [
+        1440,
+        721,
+        -90,
+        -180,
+        0.25,
+        0.25
+      ],
+      "res": "0.25°",
+      "name": "GraphCast-GFS Global",
+      "producer": "NOAA/NCEP / Google DeepMind",
+      "native_step": 6
+    }
+  },
+  "products": {
+    "t2m": {
+      "source": "temperature_2m",
+      "scale": "temp",
+      "units": "°C",
+      "range": [
+        -100,
+        65
+      ]
+    },
+    "rh": {
+      "source": "relative_humidity_2m",
+      "scale": "rh",
+      "units": "%",
+      "range": [
+        0,
+        100
+      ]
+    }
+  },
+  "leads": [
+    0,
+    6,
+    12,
+    18,
+    24,
+    36,
+    48,
+    72
+  ],
+  "max_age_hours": 36
+}
