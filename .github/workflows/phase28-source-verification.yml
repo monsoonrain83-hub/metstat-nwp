@@ -2,18 +2,18 @@ name: Phase 28 global source verification (no publication)
 on:
   push:
     branches: [stage/phase27-global-new-models]
-    paths: [".github/workflows/phase28-source-verification.yml", "global_new_models_probe.py", "global_new_models_render.py"]
+    paths: [".github/workflows/phase28-source-verification.yml", "global_new_models_probe.py", "global_new_models_pipeline.py"]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: phase28-source-verification
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   acquire:
     if: github.ref == 'refs/heads/stage/phase27-global-new-models'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       max-parallel: 3
@@ -27,8 +27,8 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt
-      - name: Acquire actual fresh global data (exact 24h lead)
-        run: python global_new_models_probe.py --model ${{ matrix.model }} --out stage-output --lead 24 --max-age 24
+      - name: Stage five exact-lead temperature maps (no publication)
+        run: python global_new_models_pipeline.py stage --model ${{ matrix.model }} --out stage-output
       - uses: actions/upload-artifact@v4
         with:
           name: phase28-${{ matrix.model }}
