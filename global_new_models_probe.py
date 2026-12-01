@@ -43,7 +43,13 @@ def field_stats(source, field, values):
     good = a[finite]
     lo, hi = LIMITS[field]
     if float(good.min()) < lo or (hi is not None and float(good.max()) > hi):
-        raise ValueError(f"physical range or units require verification: min={float(good.min()):.6g}, max={float(good.max()):.6g}")
+        extra = ""
+        if field in ("precipitation", "snowfall_water_equivalent"):
+            negative = good[good < 0]
+            extra = (f", negative_cells={negative.size}, "
+                     f"negative_fraction={negative.size/good.size:.8f}, "
+                     f"negative_sum_mm={float(negative.sum(dtype=np.float64)):.8g}")
+        raise ValueError(f"physical range or units require verification: min={float(good.min()):.6g}, max={float(good.max()):.6g}"+extra)
     return a, {"shape": list(a.shape), "finite_fraction": float(finite.mean()),
                "min": float(good.min()), "max": float(good.max())}
 
