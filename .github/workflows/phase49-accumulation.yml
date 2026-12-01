@@ -40,7 +40,13 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt
-      - run: python world_accumulation_stage.py --model ${{ matrix.model }} --lead 24 --boundary phase47_iran_boundary_stage.json --out stage
+      - name: Acquire verified native accumulation
+        env:
+          MODEL: ${{ matrix.model }}
+        run: |
+          args=()
+          if [[ "$MODEL" == gfs ]]; then args+=(--domain ncep_gfs013); fi
+          python world_accumulation_stage.py --model "$MODEL" --lead 24 --boundary phase47_iran_boundary_stage.json --out stage "${args[@]}"
       - run: python render_global_stage.py --source stage --out rendered --accumulations
       - uses: actions/upload-artifact@v4
         if: always()
