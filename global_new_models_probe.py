@@ -43,7 +43,7 @@ def field_stats(source, field, values):
     good = a[finite]
     lo, hi = LIMITS[field]
     if float(good.min()) < lo or (hi is not None and float(good.max()) > hi):
-        raise ValueError("physical range or units require verification")
+        raise ValueError(f"physical range or units require verification: min={float(good.min()):.6g}, max={float(good.max()):.6g}")
     return a, {"shape": list(a.shape), "finite_fraction": float(finite.mean()),
                "min": float(good.min()), "max": float(good.max())}
 
@@ -54,11 +54,32 @@ def raw_orography(source):
     try:
         node = reader if reader.is_array else reader.get_child_by_index(0)
         if tuple(node.shape) != (source.ny, source.nx):
-            raise ValueError("orography grid mismatch")
+            raise ValueError(f"orography grid mismatch: actual {tuple(node.shape)}, expected {(source.ny,source.nx)}")
         return np.asarray(node[:, :], dtype=np.float32)
     finally:
-        reader.close()
-        shutil.rmtree(cache, ignore_errors=True)
+        try: reader.close()
+        finally: shutil.rmtree(cache, ignore_errors=True)
+
+def orography_stats(source, values):
+    """Iran-only correction does not require valid elevation at every ocean cell.
+
+    Out-of-range or nonfinite elevations are unavailable, never converted to
+    zero. Preserve valid below-sea-level land elevations. Actual interpolation
+    coverage over the verified Iran mask is separately checked by the adapter.
+    """
+    a=np.asarray(validate_global_geometry(source,values),dtype=np.float32)
+    valid=np.isfinite(a)&(a>=-500)&(a<=9000)
+    lo=source.lo0+np.arange(source.nx)*source.dx
+    la=source.la0+np.arange(source.ny)*source.dy
+    vicinity=(lo[None,:]>=43)&(lo[None,:]<=64)&(la[:,None]>=24)&(la[:,None]<=41)
+    if not vicinity.any() or not np.any(valid&vicinity):
+        raise ValueError('no physically valid source elevations in Iran vicinity')
+    good=a[valid]
+    stats={'shape':list(a.shape),'finite_fraction':float(valid.mean()),
+           'iran_vicinity_valid_fraction':float(valid[vicinity].mean()),
+           'invalid_cells':int((~valid).sum()),'min':float(good.min()),'max':float(good.max()),
+           'invalid_policy':'NaN; never replace with sea level'}
+    return np.where(valid,a,np.nan).astype(np.float32),stats
 
 UTC = timezone.utc
 
@@ -93,9 +114,9 @@ def acquire(model, out, lead=24, max_age=24):
             if not accepted:
                 continue
             try:
-                accepted["source_orography"],stats["source_orography"]=field_stats(src,"source_orography",raw_orography(src))
+                accepted["source_orography"],stats["source_orography"]=orography_stats(src,raw_orography(src))
             except Exception as exc:
-                unavailable["source_orography"]=type(exc).__name__
+                unavailable["source_orography"]=type(exc).__name__ + (": "+str(exc)[:180] if isinstance(exc,ValueError) else "")
             out=Path(out)
             out.mkdir(parents=True,exist_ok=False)
             data=out/"fields.npz"
