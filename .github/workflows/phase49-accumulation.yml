@@ -32,7 +32,7 @@ jobs:
           retention-days: 2
   accumulate:
     needs: tests
-    if: github.ref == 'refs/heads/stage/phase27-global-new-models'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/stage/phase27-global-new-models'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     strategy:
@@ -72,7 +72,7 @@ jobs:
 
   summarize:
     needs: [tests, accumulate]
-    if: always() && github.ref == 'refs/heads/stage/phase27-global-new-models'
+    if: always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/stage/phase27-global-new-models'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

@@ -63,9 +63,11 @@ def correct_iran(identity, variable, native, orography, polygons, region=None, a
         or np.nanmin(R.lat) < la or np.nanmax(R.lat) > la+(ny-1)*dy):
         raise ValueError('source does not cover Iran DEM')
     inside = polygon_mask(R.lon,R.lat,polygons)
-    R.dem[~inside] = np.nan
+    # Keep the original legacy DEM footprint, smoothing and taper. Cropping
+    # the DEM before lapse/precip_factor changes both physics near boundaries.
     support = np.isfinite(R.dem)
-    if not support.any() or np.any((R.dem[support]<-500)|(R.dem[support]>9000)):
+    iran_support = support & inside
+    if not iran_support.any() or np.any((R.dem[support]<-500)|(R.dem[support]>9000)):
         raise ValueError('missing or invalid Iran DEM')
     R.taper = np.clip(distance_transform_edt(support)/25.0,0,1).astype(np.float32)
     # No smooth-DEM fallback or conversion of unknown missing elevations.
@@ -86,7 +88,7 @@ def correct_iran(identity, variable, native, orography, polygons, region=None, a
     if np.any(~np.isfinite(corrected[support & np.isfinite(base)])):
         raise ValueError('incomplete corrected Iran field')
     # The regional raster is intentionally masked; no correction beyond Iran.
-    corrected = np.where(support & np.isfinite(base), corrected, np.nan).astype(np.float32)
+    corrected = np.where(iran_support & np.isfinite(base), corrected, np.nan).astype(np.float32)
     # Map Iran values back to the *same* native world grid. Outside unchanged.
     xs = np.flatnonzero((lo+np.arange(nx)*dx>=43)&(lo+np.arange(nx)*dx<=64))
     ys = np.flatnonzero((la+np.arange(ny)*dy>=24)&(la+np.arange(ny)*dy<=41))
@@ -125,9 +127,10 @@ def correct_iran(identity, variable, native, orography, polygons, region=None, a
         unsupported.append({'lon':round(float(x),6),'lat':round(float(y),6),'reason':why})
     a = native[mask]; b = world[mask]
     good = np.isfinite(a)&np.isfinite(b)
+    if not good.any(): raise ValueError('no corrected native Iran cells')
     weights_area = np.cos(np.deg2rad(la+np.nonzero(mask)[0]*dy))[good]
     qa = {'correction_scope':'iran_only','outside_iran_unchanged':bool(np.array_equal(world[~mask],native[~mask],equal_nan=True)),
-          'native_iran_cells':int(mask.sum()),'dem_supported_pixels':int(support.sum()),
+          'native_iran_cells':int(mask.sum()),'dem_supported_pixels':int(iran_support.sum()),'legacy_dem_support_pixels':int(support.sum()),'legacy_dem_mask_preserved':True,
           'unsupported_iran_cells':int(missing.sum()),'unsupported_cells_sample':unsupported[:200],
           'unsupported_cells_truncated':len(unsupported)>200,'complete_iran_correction':not bool(missing.any()),
           'native_iran_coverage_fraction':float(good.sum()/max(1,np.isfinite(a).sum())),

@@ -33,6 +33,27 @@ class TestAdapter(unittest.TestCase):
             self.assertTrue(np.nanmin(world)>=0)
             self.assertFalse(q['mass_conservation_verified'])
             np.testing.assert_array_equal(world[~self.mask],self.raw[~self.mask])
+    def test_polygon_does_not_change_legacy_calculation(self):
+        from types import SimpleNamespace
+        from scipy.ndimage import distance_transform_edt
+        # Use the actual original DEM, including its NaN footprint.
+        for variable in ('temperature_2m','precipitation'):
+            r=N.Region('iran')
+            original=r.dem.copy()
+            src=SimpleNamespace(dom=self.i.domain,lo0=-180,la0=-90,dx=.25,dy=.25,i0=0,j0=0,hsurf=lambda:self.oro)
+            st=SimpleNamespace(srcs={'main':src})
+            engine=object.__new__(N.Engine)
+            r.taper=np.clip(distance_transform_edt(np.isfinite(r.dem))/25.,0,1).astype(np.float32)
+            base=r.interp(src,self.raw)
+            legacy=engine.lapse(st,r,lambda:self.raw) if variable=='temperature_2m' else base*engine.precip_factor(st,r)
+            world,iran,q=correct_iran(self.i,variable,self.raw,self.oro,POLY,r,allow_partial=True)
+            np.testing.assert_array_equal(r.dem,original)
+            support=np.isfinite(original)&polygon_mask(r.lon,r.lat,POLY)&np.isfinite(base)
+            self.assertTrue(support.any())
+            np.testing.assert_array_equal(iran[support],legacy[support])
+            self.assertTrue(np.isnan(iran[~support]).all())
+            np.testing.assert_array_equal(world[~self.mask],self.raw[~self.mask])
+            self.assertTrue(q['legacy_dem_mask_preserved'])
     def test_missing_oro_rejected(self):
         self.oro[475:500,910:950]=np.nan
         with self.assertRaises(ValueError):
