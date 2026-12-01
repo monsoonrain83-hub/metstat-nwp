@@ -1,0 +1,7 @@
+# Phase 56–57 publication candidate (2026-12-01)
+
+Local candidate archive: METSTAT_PHASE56_57_RELEASE_CANDIDATE.zip, SHA-256 007d68444cc835b194d9ce17391106a6b627c014a4d982023e91a7e4ec4fe5ed. This record does not imply the archive bytes or its PHP files are committed here or deployed.
+
+The candidate uses the uploaded host backup, SHA-256 b826d6c2a3cfecf22eaaee1a9c7f811475f8b73aa894d22f286b5ff5145ee522 for online/nwp_upload.php. It adds worldrelease-v2, authenticated by header, default-deny per-model/run exact server approval, bounded immutable raster uploads, palette and interval validation, manifest generation, and disables obsolete raw worldbatch. All 13 local PHP HTTP fixture tests passed; no live host test, real scientific approval, or full browser test. Client is dry-run by default and supports accumulation artifacts only. No real credentials or approval config included. Do not deploy until actual host baseline matches and scientific evidence is approved.
+
+Run 46678960702: AIFS p6,p24,pacc rendered with complete Iran correction using the candidate Natural Earth boundary. AIGFS produced uncorrected native p6 preview only; source orography and earliest precip interval missing. JMA and ARPEGE negative precipitation diagnostics remain unresolved. Existing model weights unchanged. Required: independent geometry/unit/licence checks, approved boundary and DEM, actual legacy comparison, live viewer test, concurrency/retention and rollback QA. No public release performed.
