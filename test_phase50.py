@@ -35,4 +35,33 @@ class Phase50Tests(unittest.TestCase):
         self.assertTrue(np.all(a[-3:]==0))
         self.assertTrue(np.any(a[:,:,3]>0))
 
+    def test_native_preview_is_never_publication_ready(self):
+        import hashlib, json
+        from render_global_stage import render_accumulations
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d); src=root/'stage'; src.mkdir()
+            f=src/'p6.npz'
+            np.savez_compressed(f,native_mm=np.ones((361,720),np.float32))
+            meta={'model':'aigfs','domain':'ncep_aigfs025',
+                  'init_utc':'2026-12-01T00:00:00+00:00','lead_hours':24,
+                  'grid':[720,361,-180,-90,.5,.5],'publication_ready':False,
+                  'products':{'p6':{'variable':'precipitation',
+                    'interval_start_hours':18,'interval_end_hours':24,
+                    'native_intervals':[[18,24]],'scale':'pr_h24',
+                    'sha256':hashlib.sha256(f.read_bytes()).hexdigest(),
+                    'correction_applied':False,'correction_error':'FileNotFoundError'}}}
+            (src/'manifest.json').write_text(json.dumps(meta))
+            result=render_accumulations(src,root/'rendered')
+            field=result['fields']['p6']
+            self.assertEqual(field['render_variant'],'native_uncorrected_preview')
+            self.assertEqual(field['file'],'p6_native_preview.webp')
+            self.assertFalse(field['correction_applied'])
+            self.assertFalse(field['publication_ready'])
+            self.assertFalse(result['publication_ready'])
+            self.assertTrue((root/'rendered'/field['file']).is_file())
+            meta['products']={}
+            (src/'manifest.json').write_text(json.dumps(meta))
+            with self.assertRaisesRegex(ValueError,'no renderable accumulation fields'):
+                render_accumulations(src,root/'empty')
+
 if __name__=='__main__':unittest.main()
