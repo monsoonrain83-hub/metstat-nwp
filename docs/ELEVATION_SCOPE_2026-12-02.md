@@ -1,0 +1,2 @@
+# Approved scope — 2026-12-02
+The administrator explicitly confirmed that elevation correction is required only within Iran, with the existing approved DEM and coefficients. Outside Iran, display the native model field without elevation adjustment. A global reference DEM is not required and its experimental acquisition workflow is disabled. This does not waive approval of the Iran boundary or source-specific terrain, nor production host compatibility checks.

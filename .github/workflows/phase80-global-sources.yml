@@ -1,8 +1,5 @@
-name: Phase 80 official AIGFS and global terrain source
+name: Phase 80 official AIGFS native source
 on:
-  push:
-    branches: [stage/phase27-global-new-models]
-    paths: [.github/workflows/phase80-global-sources.yml]
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,29 +15,22 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install numpy requests eccodes netCDF4
+      - run: pip install numpy requests eccodes
       - run: python -m unittest -v test_official_aigfs_native
       - name: Official AIGFS 4 intervals
         id: aigfs
         continue-on-error: true
         run: python official_aigfs_native.py --out aigfs
-      - name: NOAA global relief diagnostic
-        id: dem
-        continue-on-error: true
-        run: python etopo_global_reference.py --out terrain
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: phase80-global-sources
           path: |
             aigfs/
-            terrain/manifest.json
-            terrain/global_relief_sample_5arcmin.npz
           if-no-files-found: warn
           retention-days: 5
-      - name: Require both source acquisitions
+      - name: Require official AIGFS acquisition
         if: always()
         env:
           AIGFS: ${{ steps.aigfs.outcome }}
-          DEM: ${{ steps.dem.outcome }}
-        run: test "$AIGFS" = success && test "$DEM" = success
+        run: test "$AIGFS" = success
