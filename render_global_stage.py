@@ -119,8 +119,58 @@ def render(source,out):
     print(json.dumps(result,indent=2,ensure_ascii=False))
     return result
 
+
+def render_accumulations(source,out):
+    """Render only staged corrected world arrays, with completeness flags intact."""
+    import nwp_maps as N
+    meta=json.loads((source/'manifest.json').read_text())
+    if meta.get('publication_ready') is not False:
+        raise ValueError('expected non-production accumulation manifest')
+    run=datetime.fromisoformat(meta['init_utc'])
+    identity=Identity(meta['model'],meta['domain'],run,tuple(meta['grid']))
+    lead=meta['lead_hours']
+    from world_core_products import due_windows
+    allowed={p:(start,end,scale,'precipitation') for p,start,end,scale in due_windows(run,lead,N.PR_WIN)}
+    if identity.model in ('ecmwf','gfs','icon','gem','ukmo'):
+        allowed.update({p:(start,end,scale,'snowfall_water_equivalent') for p,start,end,scale in due_windows(run,lead,N.SN_WIN)})
+    out.mkdir(parents=True,exist_ok=False)
+    fields={}; unavailable={}
+    for pid,q in meta['products'].items():
+        if pid not in allowed:
+            raise ValueError('unapproved accumulation product')
+        start,end,scale,var=allowed[pid]
+        if (q['interval_start_hours'],q['interval_end_hours'],q['scale'],q['variable'])!=(start,end,scale,var):
+            raise ValueError('window or scale metadata mismatch')
+        path=source/(pid+'.npz')
+        if sha(path.read_bytes())!=q['sha256']:
+            raise ValueError('accumulation hash mismatch')
+        with np.load(path,allow_pickle=False) as a:
+            if 'world_mm' not in a:
+                unavailable[pid]='no corrected world field; raw field not rendered as corrected'
+                continue
+            v=checked(a['world_mm'],identity.shape,0)
+            file=pid+'.webp'
+            sc=styles.SC[scale]
+            fields[pid]={'file':file,'sha256':save_webp(scale_rgba(v,scale),out/file),
+                'units':'mm water equivalent','palette':scale,'colors':sc['colors'],
+                'edges':[float(e) if np.isfinite(e) else None for e in sc['edges']],
+                'interval_start_hours':start,'interval_end_hours':end,'native_intervals':q['native_intervals'],
+                'finite_fraction':float(np.isfinite(v).mean()),'terrain_qa':q.get('terrain_qa'),
+                'correction_applied':q['correction_applied'],'publication_ready':False}
+    nx,ny,lo,la,dx,dy=identity.grid
+    result={'model':identity.model,'init_utc':run.isoformat(),'lead_hours':lead,
+        'native_grid':identity.grid,'native_cell_bounds':[lo-dx/2,la-dy/2,lo+(nx-.5)*dx,la+(ny-.5)*dy],
+        'image_order':'north_to_south,west_to_east','projection':'EPSG:4326',
+        'source_manifest_sha256':sha((source/'manifest.json').read_bytes()),
+        'fields':fields,'unavailable':unavailable,'publication_ready':False}
+    (out/'manifest.json').write_text(json.dumps(result,indent=2,ensure_ascii=False))
+    print(json.dumps(result,indent=2,ensure_ascii=False))
+    return result
+
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--source',type=Path,required=True)
     p.add_argument('--out',type=Path,required=True)
-    a=p.parse_args();render(a.source,a.out)
+    p.add_argument('--accumulations',action='store_true')
+    a=p.parse_args()
+    (render_accumulations if a.accumulations else render)(a.source,a.out)
