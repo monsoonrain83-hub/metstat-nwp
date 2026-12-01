@@ -23,8 +23,12 @@ from global_nwp_stage import DOMAINS
 for model, domain in DOMAINS.items():
     if domain in N.GRIDS:
         SOURCES[model] = (domain, N.GRIDS[domain])
-FIELDS = ("temperature_2m", "precipitation", "snowfall_water_equivalent",
-          "geopotential_height_500hPa", "pressure_msl")
+LEGACY_MODELS = frozenset(("ecmwf", "gfs", "icon", "gem", "ukmo"))
+NEW_MODELS = frozenset(("aifs", "aigfs", "arpege", "jma"))
+SOURCES = {model: source for model, source in SOURCES.items() if model in LEGACY_MODELS | NEW_MODELS}
+NEW_NATIVE_FIELDS = ("temperature_2m", "precipitation", "geopotential_height_500hPa")
+LEGACY_PROBE_FIELDS = NEW_NATIVE_FIELDS + ("snowfall_water_equivalent", "pressure_msl")
+CLIMATOLOGY_PERIOD = "1991-2020"
 # The source documents precipitation/snowfall as backward sums. Keep individual
 # interval samples raw until native time boundaries and coverage are established.
 LIMITS = {"temperature_2m": (-110, 65), "precipitation": (0, None),
@@ -63,6 +67,7 @@ def acquire(model, out, lead=24, max_age=24):
     if not 0 <= lead <= 240 or not 1 <= max_age <= 48:
         raise ValueError("lead 0..240 h, max age 1..48 h")
     dom, grid = SOURCES[model]
+    fields = LEGACY_PROBE_FIELDS if model in LEGACY_MODELS else NEW_NATIVE_FIELDS
     # Isolated CLI process; do not change the production registry.
     N.GRIDS[dom] = grid
     src = N.S3Source(dom, s3fs.S3FileSystem(anon=True, default_block_size=262144))
@@ -75,9 +80,9 @@ def acquire(model, out, lead=24, max_age=24):
         for valid in valid_candidates(meta,run,lead):
             if not src.exists(run,valid):
                 continue
-            raw=src.read(run,valid,list(FIELDS))
+            raw=src.read(run,valid,list(fields))
             accepted={}; stats={}; unavailable={}
-            for field in FIELDS:
+            for field in fields:
                 if field not in raw:
                     unavailable[field]="missing native field"
                     continue
@@ -106,7 +111,12 @@ def acquire(model, out, lead=24, max_age=24):
                 "source_license":"Open-Meteo data; review model-specific attribution and terms before publication",
                 "fields":stats,
                 "unavailable":unavailable,
-                "required_for_correction":["independently verified global DEM", "native interval boundaries", "grid orientation", "ERA5 1991-2020 matched Z500 climatology"],
+                "correction_domain":"iran_only",
+                "correction_fields":["temperature_2m", "precipitation"] + (["snowfall_water_equivalent"] if model in LEGACY_MODELS else []),
+                "outside_iran":"native_model_no_elevation_correction",
+                "climatology_period":CLIMATOLOGY_PERIOD,
+                "required_for_correction":["verified Iran DEM and Iran boundary mask", "native interval boundaries", "grid orientation"],
+                "required_for_z500_anomaly":["ERA5 1991-2020 matched valid-time climatology"],
                 "correction_applied":False,
                 "sha256":hashlib.sha256(data.read_bytes()).hexdigest(),
                 "status":"raw_staging_only",
