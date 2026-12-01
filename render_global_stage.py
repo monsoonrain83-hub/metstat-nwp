@@ -121,7 +121,7 @@ def render(source,out):
 
 
 def render_accumulations(source,out):
-    """Render only staged corrected world arrays, with completeness flags intact."""
+    """Render corrected or explicitly uncorrected native previews; never publish."""
     import nwp_maps as N
     meta=json.loads((source/'manifest.json').read_text())
     if meta.get('publication_ready') is not False:
@@ -145,18 +145,23 @@ def render_accumulations(source,out):
         if sha(path.read_bytes())!=q['sha256']:
             raise ValueError('accumulation hash mismatch')
         with np.load(path,allow_pickle=False) as a:
-            if 'world_mm' not in a:
-                unavailable[pid]='no corrected world field; raw field not rendered as corrected'
+            corrected = 'world_mm' in a
+            if not corrected and 'native_mm' not in a:
+                unavailable[pid]='no corrected or native world field'
                 continue
-            v=checked(a['world_mm'],identity.shape,0)
-            file=pid+'.webp'
+            # Native previews are explicitly named and never eligible for publication.
+            # This allows QA of an otherwise valid field without hiding missing terrain.
+            v=checked(a['world_mm' if corrected else 'native_mm'],identity.shape,0)
+            file=pid+'.webp' if corrected else pid+'_native_preview.webp'
             sc=styles.SC[scale]
             fields[pid]={'file':file,'sha256':save_webp(scale_rgba(v,scale),out/file),
                 'units':'mm water equivalent','palette':scale,'colors':sc['colors'],
                 'edges':[float(e) if np.isfinite(e) else None for e in sc['edges']],
                 'interval_start_hours':start,'interval_end_hours':end,'native_intervals':q['native_intervals'],
                 'finite_fraction':float(np.isfinite(v).mean()),'terrain_qa':q.get('terrain_qa'),
-                'correction_applied':q['correction_applied'],'publication_ready':False}
+                'correction_applied':bool(corrected and q['correction_applied']),
+                'render_variant':'corrected_world' if corrected else 'native_uncorrected_preview',
+                'correction_error':q.get('correction_error'), 'publication_ready':False}
     nx,ny,lo,la,dx,dy=identity.grid
     result={'model':identity.model,'init_utc':run.isoformat(),'lead_hours':lead,
         'native_grid':identity.grid,'native_cell_bounds':[lo-dx/2,la-dy/2,lo+(nx-.5)*dx,la+(ny-.5)*dy],
@@ -165,6 +170,8 @@ def render_accumulations(source,out):
         'fields':fields,'unavailable':unavailable,'publication_ready':False}
     (out/'manifest.json').write_text(json.dumps(result,indent=2,ensure_ascii=False))
     print(json.dumps(result,indent=2,ensure_ascii=False))
+    if not fields:
+        raise ValueError('no renderable accumulation fields')
     return result
 
 if __name__=='__main__':
