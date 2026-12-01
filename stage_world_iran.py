@@ -7,10 +7,44 @@ import json
 from datetime import datetime
 from pathlib import Path
 import numpy as np
-from world_core_products import Identity, height_dam
+from world_core_products import Identity, height_dam, z500_anomaly
+from era5_z500_reference import expected_times
 from world_iran_adapter import correct_iran
 
-def stage(source, boundary, out):
+def reference_anomaly(identity, valid, forecast, reference):
+    meta=json.loads((reference/'manifest.json').read_text())
+    path=reference/'z500_reference.npz'
+    if hashlib.sha256(path.read_bytes()).hexdigest()!=meta['sha256']:
+        raise ValueError('climatology hash mismatch')
+    if (meta['source']!='ERA5' or meta['base_period']!='1991-2020' or meta['units']!='m'
+        or meta['valid_mmdd']!=valid.strftime('%m-%d') or meta['valid_hour_utc']!=valid.hour
+        or valid.minute or valid.second or valid.microsecond):
+        raise ValueError('climatology validity, period or unit mismatch')
+    times=expected_times(valid.month,valid.day,valid.hour)
+    if meta['sample_count']!=len(times) or meta['sample_times']!=[str(t) for t in times]:
+        raise ValueError('climatology dates incomplete')
+    nx,ny,lo,la,dx,dy=identity.grid
+    with np.load(path,allow_pickle=False) as ref:
+        lat,lon=ref['latitude'],ref['longitude']
+        if not np.array_equal(lat,np.arange(-90,90.01,.25)) or not np.array_equal(lon,np.arange(-180,180,.25)):
+            raise ValueError('unexpected reference grid')
+        # Accept identical grid or exact subset only (e.g. JMA 0.5 degree).
+        # Other models need independently verified regridding, not nearest.
+        xx=(lo+np.arange(nx)*dx+180)/.25
+        yy=(la+np.arange(ny)*dy+90)/.25
+        xi,yi=np.rint(xx).astype(int),np.rint(yy).astype(int)
+        if (not np.allclose(xx,xi,atol=1e-7,rtol=0) or not np.allclose(yy,yi,atol=1e-7,rtol=0)
+            or xi.min()<0 or xi.max()>=len(lon) or yi.min()<0 or yi.max()>=len(lat)):
+            raise ValueError('verified regridding required for model grid')
+        raw=ref['z500_m']
+        if raw.shape!=(721,1440) or not np.isfinite(raw).all():
+            raise ValueError('reference array incomplete')
+        aligned=raw[np.ix_(yi,xi)]
+    anomaly,_=z500_anomaly(identity,valid,forecast,aligned,identity.grid,valid,(1991,2020),'ERA5')
+    return anomaly,meta
+
+
+def stage(source, boundary, out, reference=None):
     meta = json.loads((source/'manifest.json').read_text())
     b = json.loads(boundary.read_text())
     rawpath = source/'fields.npz'
@@ -38,7 +72,14 @@ def stage(source, boundary, out):
             qa[variable]=q
         if 'geopotential_height_500hPa' in fields:
             data['z500_absolute_dam']=height_dam(identity,fields['geopotential_height_500hPa'],'m')
-    missing['z500_anomaly']='actual verified ERA5 1991-2020 reference not supplied'
+        missing['z500_anomaly']='actual verified ERA5 1991-2020 reference not supplied'
+        if reference is not None and 'geopotential_height_500hPa' in fields:
+            try:
+                data['z500_anomaly_dam'],refmeta=reference_anomaly(identity,datetime.fromisoformat(meta['valid_utc']),fields['geopotential_height_500hPa'],reference)
+                qa['z500_anomaly']={'base_period':'1991-2020','reference_sha256':refmeta['sha256'],'publication_ready':False}
+                del missing['z500_anomaly']
+            except ValueError as exc:
+                missing['z500_anomaly']=str(exc)
     dest=out/'corrected.npz'
     np.savez_compressed(dest,**data)
     result={'model':meta['model'],'init_utc':meta['init_utc'],'valid_utc':meta['valid_utc'],
@@ -56,4 +97,5 @@ def stage(source, boundary, out):
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for key in ('source','boundary','out'):p.add_argument('--'+key,type=Path,required=True)
-    a=p.parse_args();stage(a.source,a.boundary,a.out)
+    p.add_argument('--reference',type=Path)
+    a=p.parse_args();stage(a.source,a.boundary,a.out,a.reference)
