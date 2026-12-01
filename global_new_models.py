@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Phase 28: acquire real same-cycle global 2 m fields; publish only on explicit opt-in.
+"""Phase 28 legacy acquisition-only CLI: no publication.
 Run from metstat-nwp checkout. No change to existing production model registry on disk.
 """
 import argparse, hashlib, json, os, time
@@ -49,7 +49,7 @@ def acquire(model,registry,scales,out,lead_list=None):
     src=N.S3Source(dom,s3fs.S3FileSystem(anon=True,default_block_size=262144))
     src.i0=src.j0=0;src.i1=src.nx;src.j1=src.ny
     now=datetime.now(UTC); out.mkdir(parents=True,exist_ok=False)
-    products=registry['products']; leads=lead_list if lead_list is not None else registry['leads']
+    products={key: value for key,value in registry['products'].items() if key == 't2m'}; leads=lead_list if lead_list is not None else registry['leads']
     for meta in cycle_candidates(src):
         run=resolve_cycle(meta)
         if not timedelta(0)<=now-run<=timedelta(hours=registry['max_age_hours']) or run.hour not in (0,6,12,18) or run.minute: continue
@@ -80,27 +80,13 @@ def acquire(model,registry,scales,out,lead_list=None):
     raise RuntimeError('no current exact-cycle field passed gates')
 
 def publish(man,out):
-    key=os.environ.get('NWP_UPLOAD_KEY')
-    if not key: raise RuntimeError('NWP_UPLOAD_KEY must be configured as an Actions secret')
-    # Never leak credentials to another origin through redirects.
-    for item in man['items']:
-        path=out/item['file'];g=item['meta']
-        if hashlib.sha256(path.read_bytes()).hexdigest()!=g['sha256']: raise RuntimeError('local hash mismatch')
-        with path.open('rb') as f:
-            r=requests.post(HOST+'/nwp_upload.php?a=worldnew',headers={'X-Upload-Key':key},data={'model':man['model'],'run':man['run'],'file':'world/'+item['file'],'meta':json.dumps(g,ensure_ascii=False)},files={'png':(path.name,f,'image/webp')},timeout=(15,100),allow_redirects=False)
-        if r.status_code!=200: raise RuntimeError(f'upload rejected HTTP {r.status_code}: {r.text[:200]}')
-        q=r.json()
-        if q.get('ok') is not True or q.get('sha256')!=g['sha256']: raise RuntimeError('upload acknowledgement mismatch')
-        print('PUBLISHED',man['model'],item['file'],flush=True)
-    expected={'world/'+item['file']:item['meta']['sha256'] for item in man['items']}
-    r=requests.post(HOST+'/nwp_upload.php?a=worldnewfinish',headers={'X-Upload-Key':key},json={'model':man['model'],'run':man['run'],'items':expected},timeout=(15,100),allow_redirects=False)
-    if r.status_code!=200 or r.json().get('ok') is not True: raise RuntimeError(f'batch finalization failed HTTP {r.status_code}')
-    print('COMPLETE',man['model'],man['run'],len(expected),flush=True)
+    raise RuntimeError('Retired worldnew publisher: Iran-only correction and verified product publisher required')
+
 
 def main():
     p=argparse.ArgumentParser();p.add_argument('--registry',required=True,type=Path);p.add_argument('--model',required=True);p.add_argument('--out',required=True,type=Path);p.add_argument('--publish',action='store_true');p.add_argument('--lead',type=int,action='append');a=p.parse_args()
     r=json.loads(a.registry.read_text());
-    if a.model not in r['models'] or (a.lead and not set(a.lead)<=set(r['leads'])): p.error('unsupported model or lead')
+    if a.model not in ('arpegew','jmaw','jmag','aifsw','aigfsw') or a.model not in r['models'] or (a.lead and not set(a.lead)<=set(r['leads'])): p.error('unsupported model or lead')
     man=acquire(a.model,r,scales_from_host(),a.out,a.lead)
     print('STAGED',man['model'],man['run'],len(man['items']),flush=True)
     if a.publish: publish(man,a.out)
