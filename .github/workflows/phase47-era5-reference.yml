@@ -1,8 +1,8 @@
-name: Phase 47 real ERA5 Z500 reference and anomaly
+name: Phase 50 real ERA5 Z500 reference and rendered preview
 on:
   push:
     branches: [stage/phase27-global-new-models]
-    paths: [".github/workflows/phase47-era5-reference.yml", "era5_z500_public.py", "stage_world_iran.py"]
+    paths: [".github/workflows/phase47-era5-reference.yml", "era5_z500_public.py", "stage_world_iran.py", "render_global_stage.py", "test_phase50.py"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -22,6 +22,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt "xarray>=2024.10,<2026" "zarr>=2.18,<3" gcsfs
+      - run: python -m unittest -v test_phase50 test_phase49 test_world_iran_adapter test_phase46_science test_world_core_products
       - run: python global_new_models_probe.py --model aifs --lead 24 --out native
       - name: Build exact-valid-date reference and stage anomaly
         run: |
@@ -38,13 +39,15 @@ jobs:
           if 'z500_anomaly_dam' not in r['fields']:
               raise RuntimeError('actual anomaly field not produced: '+str(r['missing']))
           PY
+      - run: python render_global_stage.py --source corrected --out rendered
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: phase47-era5-reference
+          name: phase50-era5-reference-preview
           path: |
             native/manifest.json
             reference/
             corrected/
+            rendered/
           if-no-files-found: error
           retention-days: 2
