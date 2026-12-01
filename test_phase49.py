@@ -13,6 +13,17 @@ class Phase49Tests(unittest.TestCase):
         self.i=Identity('gfs','ncep_gfs025',self.run,(1440,721,-180,-90,.25,.25))
         self.leads=[0,1,2,3,6,12,18,24]
         self.meta={'completed':True,'reference_time':self.run.isoformat(),'valid_times':[(self.run+timedelta(hours=x)).isoformat() for x in self.leads]}
+    def test_evidence_fingerprint_includes_shape_and_values(self):
+        from world_accumulation_stage import evidence_array_sha256, correction_version_sha256
+        a=np.arange(12,dtype=np.float32).reshape(3,4)
+        h=evidence_array_sha256(a)
+        self.assertEqual(len(h),64)
+        self.assertEqual(h,evidence_array_sha256(a.astype('>f4')))
+        self.assertEqual(h,evidence_array_sha256(np.asfortranarray(a)))
+        self.assertNotEqual(h,evidence_array_sha256(a.reshape(4,3)))
+        b=a.copy();b[0,0]=.1
+        self.assertNotEqual(h,evidence_array_sha256(b))
+        self.assertEqual(len(correction_version_sha256()),64)
     def test_native_mixed_step_accumulation(self):
         self.assertEqual(schedule(self.meta,self.run),self.leads)
         self.assertEqual(boundaries(self.leads,3,12),[(3,6),(6,12)])

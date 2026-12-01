@@ -19,6 +19,27 @@ from world_core_products import Identity, Interval, sum_window, due_windows
 from world_iran_adapter import correct_iran
 
 
+def evidence_array_sha256(values):
+    """Canonical shape + little-endian float32 bytes, without modifying values."""
+    a=np.ascontiguousarray(values,dtype='<f4')
+    h=hashlib.sha256()
+    h.update(json.dumps({'shape':list(a.shape),'dtype':'<f4'},
+                        sort_keys=True,separators=(',',':')).encode('ascii'))
+    h.update(b'\n')
+    h.update(memoryview(a).cast('B'))
+    return h.hexdigest()
+
+
+def correction_version_sha256():
+    """Fingerprint every source file used by the Iran correction calculation."""
+    h=hashlib.sha256()
+    for name in ('nwp_maps.py','world_iran_adapter.py','world_core_products.py',
+                 'global_new_models_probe.py','world_accumulation_stage.py'):
+        b=(Path(__file__).resolve().parent/name).read_bytes()
+        h.update(name.encode('ascii')+b'\0'+hashlib.sha256(b).digest())
+    return h.hexdigest()
+
+
 def schedule(meta,run,domain=None):
     if meta.get('completed') is not True or resolve_cycle(meta)!=run:
         raise ValueError('completed exact-cycle metadata required')
@@ -82,10 +103,34 @@ def acquire(model,out,boundary,lead=24,max_age=36,domain=None):
     leads=schedule(meta,run,dom)
     nx,ny,la,lo,dx,dy=grid
     identity=Identity(model,dom,run,(nx,ny,lo,la,dx,dy))
-    polys=json.loads(boundary.read_text())['polygons']
+    boundary_bytes=boundary.read_bytes()
+    boundary_doc=json.loads(boundary_bytes)
+    polys=boundary_doc['polygons']
+    # Fingerprint the actual DEM archive used by Region, not a nominal DEM URL.
+    dem_path=Path(N.ASSETS)/'dem_iran.npz'
+    source_evidence={
+        'schema':1,
+        'boundary_sha256':hashlib.sha256(boundary_bytes).hexdigest(),
+        'boundary_approved':False,
+        'dem_sha256':hashlib.sha256(dem_path.read_bytes()).hexdigest(),
+        'dem_file':'dem_iran.npz',
+        'correction_version_sha256':correction_version_sha256(),
+        'orography_path':f'openmeteo/data/{dom}/static/HSURF.om',
+        'orography_sha256':None,
+        'orography_usable_sha256':None,
+        'orography_hash_encoding':'shape/dtype JSON + newline + little-endian float32 array',
+        'native_intervals':{},
+    }
     oro=None;oro_error=None
-    try:oro,_=orography_stats(src,raw_orography(src))
+    try:
+        raw_oro=raw_orography(src)
+        source_evidence['orography_sha256']=evidence_array_sha256(raw_oro)
+        oro,oro_stats=orography_stats(src,raw_oro)
+        source_evidence['orography_usable_sha256']=evidence_array_sha256(oro)
+        source_evidence['orography_stats']=oro_stats
+        del raw_oro
     except Exception as exc:oro_error=type(exc).__name__
+    source_evidence['orography_error']=oro_error
     # At this single lead, read only intervals needed by the scheduled windows.
     # Cache bounded to this lead, do not keep the full forecast horizon in RAM.
     windows=[('precipitation',q) for q in due_windows(run,lead,N.PR_WIN)]
@@ -100,7 +145,14 @@ def acquire(model,out,boundary,lead=24,max_age=36,domain=None):
         raw=src.read(run,valid,[variable])
         if variable not in raw:
             raise ValueError('native field missing at +%dh'%end)
-        return field_stats(src,variable,raw[variable])[0]
+        values,stats=field_stats(src,variable,raw[variable])
+        source_evidence['native_intervals'][f'{variable}:{end}']={
+            'source_path':src.tpath(run,valid),
+            'valid_utc':valid.isoformat(),
+            'sha256':evidence_array_sha256(values),
+            'stats':stats,
+        }
+        return values
     for variable,(pid,start,end,scale) in windows:
         try:
             pairs=boundaries(leads,start,end)
@@ -127,7 +179,7 @@ def acquire(model,out,boundary,lead=24,max_age=36,domain=None):
     result={'model':model,'domain':dom,'init_utc':run.isoformat(),'lead_hours':lead,'grid':identity.grid,
             'source_schedule_hours':leads,'initial_boundary_evidence':('NOAA NCO f006 APCP 0-6 h' if dom=='ncep_aigfs025' else 'source completed timestamp list'),
             'source_metadata_sha256':hashlib.sha256(json.dumps(meta,sort_keys=True).encode()).hexdigest(),
-            'boundary_sha256':hashlib.sha256(boundary.read_bytes()).hexdigest(),'products':results,
+            'boundary_sha256':source_evidence['boundary_sha256'],'source_evidence':source_evidence,'products':results,
             'unavailable':missing,'publication_ready':False}
     (out/'manifest.json').write_text(json.dumps(result,indent=2))
     print(json.dumps(result,indent=2))
