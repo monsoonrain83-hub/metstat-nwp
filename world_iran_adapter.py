@@ -114,12 +114,22 @@ def correct_iran(identity, variable, native, orography, polygons, region=None, a
         world = merge_iran_correction(identity,variable,native,values,mask)
     # Apply only the sampled correction, not a twice-interpolated forecast.
     # Multiplicative precipitation correction preserves native zero exactly.
+    # Record coordinates and local DEM support for each omitted cell, rather
+    # than hiding disagreements between the country polygon and DEM footprint.
+    iy,ix = np.nonzero(missing)
+    unsupported = []
+    for j,i in zip(iy,ix):
+        x,y = lo+i*dx,la+j*dy
+        xi,yi = ax+bx*x-N.FX0,ay+by*y-N.FY0
+        why = 'outside_dem_extent' if not (0<=xi<=R.dem.shape[1]-1 and 0<=yi<=R.dem.shape[0]-1) else 'no_supported_dem_or_adjustment_neighbor'
+        unsupported.append({'lon':round(float(x),6),'lat':round(float(y),6),'reason':why})
     a = native[mask]; b = world[mask]
     good = np.isfinite(a)&np.isfinite(b)
     weights_area = np.cos(np.deg2rad(la+np.nonzero(mask)[0]*dy))[good]
     qa = {'correction_scope':'iran_only','outside_iran_unchanged':bool(np.array_equal(world[~mask],native[~mask],equal_nan=True)),
           'native_iran_cells':int(mask.sum()),'dem_supported_pixels':int(support.sum()),
-          'unsupported_iran_cells':int(missing.sum()),'complete_iran_correction':not bool(missing.any()),
+          'unsupported_iran_cells':int(missing.sum()),'unsupported_cells_sample':unsupported[:200],
+          'unsupported_cells_truncated':len(unsupported)>200,'complete_iran_correction':not bool(missing.any()),
           'native_iran_coverage_fraction':float(good.sum()/max(1,np.isfinite(a).sum())),
           'water_reference_policy':'documented -999 water marker mapped to 0 m as in legacy; coastal approximation',
           'water_flag_cells_in_iran':int((water&mask).sum()),
