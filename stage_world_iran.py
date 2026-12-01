@@ -62,7 +62,7 @@ def stage(source, boundary, out, reference=None):
                 missing[variable]='native field or orography unavailable'
                 continue
             try:
-                world,iran,q=correct_iran(identity,variable,fields[variable],fields['source_orography'],b['polygons'])
+                world,iran,q=correct_iran(identity,variable,fields[variable],fields['source_orography'],b['polygons'],allow_partial=True)
             except ValueError as exc:
                 missing[variable]=str(exc)
                 continue
