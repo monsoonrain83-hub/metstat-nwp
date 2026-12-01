@@ -29,8 +29,13 @@ def polygon_mask(lon, lat, polygons):
                 or not np.isfinite(ring).all() or not np.array_equal(ring[0],ring[-1])
                 or np.any((ring[:,0]<43)|(ring[:,0]>64)|(ring[:,1]<24)|(ring[:,1]>41))):
                 raise ValueError('invalid Iran polygon ring')
-            inside = Path(ring).contains_points(pts)
-            result &= inside if j == 0 else ~inside
+            shape = Path(ring)
+            # Matplotlib leaves points exactly on the boundary undefined. For
+            # exterior rings use the intersection of two tolerance directions;
+            # for holes exclude both the interior and ambiguous edge.
+            a = shape.contains_points(pts, radius=1e-8)
+            b = shape.contains_points(pts, radius=-1e-8)
+            result &= (a & b) if j == 0 else ~(a | b)
         mask |= result
     return mask.reshape(lon.shape)
 
@@ -87,7 +92,7 @@ def correct_iran(identity, variable, native, orography, polygons, region=None):
     finite = support & np.isfinite(adjustment)
     weights = map_coordinates(finite.astype(np.float32),coords,order=1,mode='constant',cval=0,prefilter=False)
     samples = map_coordinates(np.where(finite,adjustment,0),coords,order=1,mode='constant',cval=0,prefilter=False)
-    samples = np.divide(samples,weights,out=np.full_like(samples,np.nan),where=weights>=.5)
+    samples = np.divide(samples,weights,out=np.full_like(samples,np.nan),where=weights>1e-6)
     mask = np.zeros(identity.shape,bool)
     mask[np.ix_(ys,xs)] = local_mask
     values = np.full(identity.shape,np.nan,np.float32)
