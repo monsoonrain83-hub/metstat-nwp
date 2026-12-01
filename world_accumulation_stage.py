@@ -61,11 +61,16 @@ def accumulate(identity,variable,leads,start,end,read):
         Interval(identity,variable,'mm',a,b,read(variable,b)) for a,b in pairs))
 
 
-def acquire(model,out,boundary,lead=24,max_age=36):
+def acquire(model,out,boundary,lead=24,max_age=36,domain=None):
     import s3fs
     if not 1<=lead<=384 or not 1<=max_age<=48:
         raise ValueError('invalid lead or max age')
     dom,grid=SOURCES[model]
+    if domain is not None and domain!=dom:
+        if model=='gfs' and domain=='ncep_gfs013':
+            dom,grid=domain,N.GRIDS[domain]
+        else:
+            raise ValueError('domain outside approved logical model')
     N.GRIDS[dom]=grid
     src=N.S3Source(dom,s3fs.S3FileSystem(anon=True,default_block_size=262144))
     src.i0=src.j0=0;src.i1=src.nx;src.j1=src.ny
@@ -136,4 +141,5 @@ if __name__=='__main__':
     p.add_argument('--out',type=Path,required=True)
     p.add_argument('--boundary',type=Path,required=True)
     p.add_argument('--lead',type=int,default=24)
-    a=p.parse_args();acquire(a.model,a.out,a.boundary,a.lead)
+    p.add_argument('--domain',choices=['ncep_gfs013','ncep_gfs025'])
+    a=p.parse_args();acquire(a.model,a.out,a.boundary,a.lead,domain=a.domain)
