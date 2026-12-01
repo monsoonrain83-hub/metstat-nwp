@@ -11,6 +11,37 @@ from world_core_products import Identity, height_dam, z500_anomaly
 from era5_z500_reference import expected_times
 from world_iran_adapter import correct_iran
 
+
+def align_era5_reference(identity, raw):
+    """Bilinear reference-only interpolation on a periodic geographic grid.
+
+    Exact nodes remain exact, longitude wraps at the antimeridian. No
+    extrapolation past either pole. Does not establish forecast geolocation.
+    """
+    raw=np.asarray(raw,dtype=np.float64)
+    if raw.shape!=(721,1440) or not np.isfinite(raw).all():
+        raise ValueError('reference array incomplete')
+    nx,ny,lo,la,dx,dy=identity.grid
+    lon=lo+np.arange(nx)*dx
+    lat=la+np.arange(ny)*dy
+    if np.any(lat<-90-1e-7) or np.any(lat>90+1e-7):
+        raise ValueError('model grid extends beyond ERA5 latitude domain')
+    xx=((lon+180)%360)/.25
+    yy=(np.clip(lat,-90,90)+90)/.25
+    if np.allclose(xx,np.rint(xx),atol=1e-7,rtol=0) and np.allclose(yy,np.rint(yy),atol=1e-7,rtol=0):
+        return raw[np.ix_(np.rint(yy).astype(int),np.rint(xx).astype(int)%1440)].astype(np.float32),'exact_nodes'
+    x0=np.floor(xx).astype(int)%1440
+    x1=(x0+1)%1440
+    wx=xx-np.floor(xx)
+    y0=np.floor(yy).astype(int)
+    y1=np.minimum(y0+1,720)
+    wy=yy-y0
+    # Interpolate longitude first then latitude; bounded intermediate RAM.
+    tmp=raw[:,x0]*(1-wx)[None,:]+raw[:,x1]*wx[None,:]
+    out=tmp[y0,:]*(1-wy)[:,None]+tmp[y1,:]*wy[:,None]
+    if not np.isfinite(out).all():raise ValueError('reference interpolation failed')
+    return out.astype(np.float32),'bilinear_periodic_longitude'
+
 def reference_anomaly(identity, valid, forecast, reference):
     meta=json.loads((reference/'manifest.json').read_text())
     path=reference/'z500_reference.npz'
@@ -28,20 +59,9 @@ def reference_anomaly(identity, valid, forecast, reference):
         lat,lon=ref['latitude'],ref['longitude']
         if not np.array_equal(lat,np.arange(-90,90.01,.25)) or not np.array_equal(lon,np.arange(-180,180,.25)):
             raise ValueError('unexpected reference grid')
-        # Accept identical grid or exact subset only (e.g. JMA 0.5 degree).
-        # Other models need independently verified regridding, not nearest.
-        xx=(lo+np.arange(nx)*dx+180)/.25
-        yy=(la+np.arange(ny)*dy+90)/.25
-        xi,yi=np.rint(xx).astype(int),np.rint(yy).astype(int)
-        if (not np.allclose(xx,xi,atol=1e-7,rtol=0) or not np.allclose(yy,yi,atol=1e-7,rtol=0)
-            or xi.min()<0 or xi.max()>=len(lon) or yi.min()<0 or yi.max()>=len(lat)):
-            raise ValueError('verified regridding required for model grid')
-        raw=ref['z500_m']
-        if raw.shape!=(721,1440) or not np.isfinite(raw).all():
-            raise ValueError('reference array incomplete')
-        aligned=raw[np.ix_(yi,xi)]
+        aligned,method=align_era5_reference(identity,ref['z500_m'])
     anomaly,_=z500_anomaly(identity,valid,forecast,aligned,identity.grid,valid,(1991,2020),'ERA5')
-    return anomaly,meta
+    return anomaly,{**meta,'alignment_method':method}
 
 
 def stage(source, boundary, out, reference=None):
@@ -76,7 +96,7 @@ def stage(source, boundary, out, reference=None):
         if reference is not None and 'geopotential_height_500hPa' in fields:
             try:
                 data['z500_anomaly_dam'],refmeta=reference_anomaly(identity,datetime.fromisoformat(meta['valid_utc']),fields['geopotential_height_500hPa'],reference)
-                qa['z500_anomaly']={'base_period':'1991-2020','reference_sha256':refmeta['sha256'],'publication_ready':False}
+                qa['z500_anomaly']={'base_period':'1991-2020','reference_sha256':refmeta['sha256'],'alignment_method':refmeta['alignment_method'],'publication_ready':False}
                 del missing['z500_anomaly']
             except ValueError as exc:
                 missing['z500_anomaly']=str(exc)
