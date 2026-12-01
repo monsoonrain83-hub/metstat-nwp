@@ -7,7 +7,7 @@ import numpy as np
 from PIL import Image
 
 UTC = timezone.utc
-IDS = {'arpege':'arpegew','jma':'jmag','cma':'cmag','aifs':'aifsw','aigfs':'aigfsw','graphcast':'graphgfs'}
+IDS = {'arpege':'arpegew','jma':'jmag','aifs':'aifsw','aigfs':'aigfsw'}
 LEADS = (0, 6, 12, 18, 24)
 
 def digest(b): return hashlib.sha256(b).hexdigest()
@@ -73,7 +73,7 @@ def acquire(model,out):
 
 def publish(directory,reviewed):
     """Retired raw-T2m publisher: preserve CLI compatibility, fail before network."""
-    raise RuntimeError("worldbatch-v1 retired: elevation-corrected publisher required")
+    raise RuntimeError("worldbatch-v1 retired: Iran-only correction and verified product publisher required")
 
 
 if __name__=='__main__':
