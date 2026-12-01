@@ -132,3 +132,40 @@ def z500_anomaly(identity, valid, forecast_m, reference_m, reference_grid, refer
     z=checked(forecast_m,identity.shape,3500,6700)
     c=checked(reference_m,identity.shape,3500,6700)
     return (z-c)/10,z/10
+
+
+def merge_iran_correction(identity, variable, native, corrected, iran_mask):
+    """Merge independently calculated existing regional correction on the same grid.
+
+    Caller must establish Iran's polygon mask from verified boundaries and
+    align native and corrected physical fields, not rendered pixels. This
+    does not change the approved regional lapse or precipitation equations.
+    Outside Iran, values are copied without elevation correction.
+    """
+    if variable not in ('temperature_2m','precipitation','snowfall_water_equivalent'):
+        raise ValueError('no elevation correction allowed for this variable')
+    limits = (-110,65) if variable == 'temperature_2m' else (0,None)
+    a = checked(native,identity.shape,*limits)
+    b = np.asarray(corrected,dtype=np.float32)
+    mask = np.asarray(iran_mask)
+    if b.shape != identity.shape or mask.shape != identity.shape or mask.dtype != np.bool_:
+        raise ValueError('aligned correction and boolean Iran boundary mask required')
+    if not mask.any() or mask.all():
+        raise ValueError('invalid Iran mask extent')
+    nx,ny,lon0,lat0,dx,dy = identity.grid
+    ys,xs = np.nonzero(mask)
+    # Broad geographic guard is not the Iran polygon; the verified mask is
+    # still mandatory. Reject accidental masks outside the country vicinity.
+    if np.any((lon0+xs*dx < 43) | (lon0+xs*dx > 64) |
+              (lat0+ys*dy < 24) | (lat0+ys*dy > 41)):
+        raise ValueError('mask extends outside Iran geographic guard')
+    valid = np.isfinite(a[mask])
+    inside = b[mask]
+    if not valid.any() or not np.isfinite(inside[valid]).all():
+        raise ValueError('incomplete Iran elevation correction')
+    good = inside[valid]
+    if np.any(good < limits[0]) or (limits[1] is not None and np.any(good > limits[1])):
+        raise ValueError('unphysical corrected field')
+    out = a.copy()
+    out[mask] = np.where(valid,inside,np.nan)
+    return out
