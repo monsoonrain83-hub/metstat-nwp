@@ -16,9 +16,9 @@
       "source_domain": "mixed-per-field",
       "source": "Open-Meteo data_spatial / model owner",
       "license": "CC BY 4.0; attribution Open-Meteo and originating NWP center",
-      "generated_at_utc": "2026-11-30T11:38:20Z",
-      "init_utc": "2026-11-30T00:00:00Z",
-      "valid_utc": "2026-12-01T00:00:00Z",
+      "generated_at_utc": "2026-12-01T04:44:23Z",
+      "init_utc": "2026-11-30T18:00:00Z",
+      "valid_utc": "2026-12-01T18:00:00Z",
       "projection": "EPSG:4326 equirectangular",
       "bbox_wgs84": [
         -180.0,
@@ -33,10 +33,10 @@
           "file": "ecmwf/t2m.webp",
           "variable": "temperature_2m",
           "units": "°C",
-          "sha256": "d4eb0cfd923015561b6c6d0099a5232c7dfb46f6b4ca795578fb4cc33f1d8274",
+          "sha256": "bb6aa8b2c311f8ecdafd28c589f61b121472c184fa91c2da2fba889843afa38b",
           "logical_model": "ecmwf",
-          "init_utc": "2026-11-30T00:00:00Z",
-          "valid_utc": "2026-12-01T00:00:00Z",
+          "init_utc": "2026-11-30T18:00:00Z",
+          "valid_utc": "2026-12-01T18:00:00Z",
           "lead_hours": 24,
           "source_grid_bbox_centers_wgs84": [
             -180,
@@ -62,17 +62,17 @@
           "width": 3600,
           "height": 1801,
           "finite_fraction": 1.0,
-          "min": -42.72,
-          "max": 38.73
+          "min": -42.43,
+          "max": 40.26
         },
         "z500": {
           "file": "ecmwf/z500.webp",
           "variable": "geopotential_height_500hPa",
           "units": "dam",
-          "sha256": "36e25f32de57e64242eb8ebee7fb46c656ebfc331a46889c653b3c088e4ed33c",
+          "sha256": "d86dd9603e9c9ea94d9587162d217a455b1ab804ae9915bbb6fd3e924d96424d",
           "logical_model": "ecmwf",
-          "init_utc": "2026-11-30T00:00:00Z",
-          "valid_utc": "2026-12-01T00:00:00Z",
+          "init_utc": "2026-11-30T18:00:00Z",
+          "valid_utc": "2026-12-01T18:00:00Z",
           "lead_hours": 24,
           "source_grid_bbox_centers_wgs84": [
             -180,
@@ -98,17 +98,17 @@
           "width": 1440,
           "height": 721,
           "finite_fraction": 1.0,
-          "min": 483.1,
-          "max": 598.3
+          "min": 489.5,
+          "max": 596.0
         },
         "mslp": {
           "file": "ecmwf/mslp.webp",
           "variable": "pressure_msl",
           "units": "hPa",
-          "sha256": "9dea9e057a5c0d0b9e854564e1d0bbccf7454a8989bb302e0bbdca4212f9034e",
+          "sha256": "70843781ebeb9ad090a67166de6a9c417742c7f8c2563c81ba72986979d3789a",
           "logical_model": "ecmwf",
-          "init_utc": "2026-11-30T00:00:00Z",
-          "valid_utc": "2026-12-01T00:00:00Z",
+          "init_utc": "2026-11-30T18:00:00Z",
+          "valid_utc": "2026-12-01T18:00:00Z",
           "lead_hours": 24,
           "source_grid_bbox_centers_wgs84": [
             -180,
@@ -134,8 +134,8 @@
           "width": 3600,
           "height": 1801,
           "finite_fraction": 1.0,
-          "min": 939.08,
-          "max": 1043.4
+          "min": 956.2,
+          "max": 1042.01
         }
       },
       "full_globe": true,
@@ -148,9 +148,9 @@
       "source_domain": "cmc_gem_gdps_15km",
       "source": "Open-Meteo data_spatial / model owner",
       "license": "CC BY 4.0; attribution Open-Meteo and originating NWP center",
-      "generated_at_utc": "2026-11-30T11:37:56Z",
-      "init_utc": "2026-11-30T00:00:00Z",
-      "valid_utc": "2026-12-01T00:00:00Z",
+      "generated_at_utc": "2026-12-01T04:44:06Z",
+      "init_utc": "2026-12-01T00:00:00Z",
+      "valid_utc": "2026-12-02T00:00:00Z",
       "projection": "EPSG:4326 equirectangular",
       "bbox_wgs84": [
         -180.0,
@@ -165,10 +165,10 @@
           "file": "gem/t2m.webp",
           "variable": "temperature_2m",
           "units": "°C",
-          "sha256": "eaaf2101baa34e7f1fa7b55aa1f2d9b06c611ee7e6ee77797413c9038dbcd3b8",
+          "sha256": "8aca1342b5b24510f7cc1be836cb6b6ee524cf9cbc75bead258e1ffeaa43d577",
           "logical_model": "gem",
-          "init_utc": "2026-11-30T00:00:00Z",
-          "valid_utc": "2026-12-01T00:00:00Z",
+          "init_utc": "2026-12-01T00:00:00Z",
+          "valid_utc": "2026-12-02T00:00:00Z",
           "lead_hours": 24,
           "source_grid_bbox_centers_wgs84": [
             -180,
@@ -194,17 +194,17 @@
           "width": 2400,
           "height": 1201,
           "finite_fraction": 1.0,
-          "min": -45.45,
-          "max": 37.85
+          "min": -44.5,
+          "max": 36.5
         },
         "mslp": {
           "file": "gem/mslp.webp",
           "variable": "pressure_msl",
           "units": "hPa",
-          "sha256": "092720f0387688029bbe9cf0bd38bbb0ddbcd369153a6933ed0743b2b50be158",
+          "sha256": "c566216b506fc09b22f2b471330b43ed6bb84d03e3e669f715e481180f2a2d94",
           "logical_model": "gem",
-          "init_utc": "2026-11-30T00:00:00Z",
-          "valid_utc": "2026-12-01T00:00:00Z",
+          "init_utc": "2026-12-01T00:00:00Z",
+          "valid_utc": "2026-12-02T00:00:00Z",
           "lead_hours": 24,
           "source_grid_bbox_centers_wgs84": [
             -180,
@@ -230,8 +230,8 @@
           "width": 2400,
           "height": 1201,
           "finite_fraction": 1.0,
-          "min": 944.7,
-          "max": 1062.7
+          "min": 954.3,
+          "max": 1064.3
         }
       },
       "full_globe": true,
@@ -244,9 +244,9 @@
       "source_domain": "mixed-per-field",
       "source": "Open-Meteo data_spatial / model owner",
       "license": "CC BY 4.0; attribution Open-Meteo and originating NWP center",
-      "generated_at_utc": "2026-11-30T11:37:56Z",
-      "init_utc": "2026-11-30T06:00:00Z",
-      "valid_utc": "2026-12-01T06:00:00Z",
+      "generated_at_utc": "2026-12-01T04:44:16Z",
+      "init_utc": "2026-12-01T00:00:00Z",
+      "valid_utc": "2026-12-02T00:00:00Z",
       "projection": "EPSG:4326 equirectangular",
       "bbox_wgs84": [
         -180.0,
@@ -261,10 +261,10 @@
           "file": "gfs/t2m.webp",
           "variable": "temperature_2m",
           "units": "°C",
-          "sha256": "ec031094bdc2bf606889f17f12624ffae57d947ee6d34e234193c94042291c4a",
+          "sha256": "2d0fd6eaf86a5d4df7fc5b5c45a6f1a46735700d627fc71f9e52385dc85f3d1b",
           "logical_model": "gfs",
-          "init_utc": "2026-11-30T06:00:00Z",
-          "valid_utc": "2026-12-01T06:00:00Z",
+          "init_utc": "2026-12-01T00:00:00Z",
+          "valid_utc": "2026-12-02T00:00:00Z",
           "lead_hours": 24,
           "source_grid_bbox_centers_wgs84": [
             -180,
@@ -290,17 +290,17 @@
           "width": 3072,
           "height": 1536,
           "finite_fraction": 1.0,
-          "min": -43.55,
-          "max": 43.75
+          "min": -44.15,
+          "max": 39.75
         },
         "z500": {
           "file": "gfs/z500.webp",
           "variable": "geopotential_height_500hPa",
           "units": "dam",
-          "sha256": "6ca9c1b09bbedb5e5fd093a4ab8418dbb23c809d59881969cd1779a801a2b8ec",
+          "sha256": "4d1545f30dcc1d2ebb66f45e0384d174cf59264ab3ad0da1e381d1634f85d872",
           "logical_model": "gfs",
-          "init_utc": "2026-11-30T06:00:00Z",
-          "valid_utc": "2026-12-01T06:00:00Z",
+          "init_utc": "2026-12-01T00:00:00Z",
+          "valid_utc": "2026-12-02T00:00:00Z",
           "lead_hours": 24,
           "source_grid_bbox_centers_wgs84": [
             -180,
@@ -326,17 +326,17 @@
           "width": 1440,
           "height": 721,
           "finite_fraction": 1.0,
-          "min": 485.3,
-          "max": 596.5
+          "min": 486.6,
+          "max": 596.6
         },
         "mslp": {
           "file": "gfs/mslp.webp",
           "variable": "pressure_msl",
           "units": "hPa",
-          "sha256": "291a152927ec389534179fb64f49114c7569599168bf62ee16309b30a03d0a8c",
+          "sha256": "717ffe8a9d38d351664ead7037591e778026a7598f55eb408b94e1c8a250d2a9",
           "logical_model": "gfs",
-          "init_utc": "2026-11-30T06:00:00Z",
-          "valid_utc": "2026-12-01T06:00:00Z",
+          "init_utc": "2026-12-01T00:00:00Z",
+          "valid_utc": "2026-12-02T00:00:00Z",
           "lead_hours": 24,
           "source_grid_bbox_centers_wgs84": [
             -180,
@@ -362,8 +362,8 @@
           "width": 1440,
           "height": 721,
           "finite_fraction": 1.0,
-          "min": 946.1,
-          "max": 1043.7
+          "min": 953.9,
+          "max": 1047.5
         }
       },
       "full_globe": true,
@@ -376,9 +376,9 @@
       "source_domain": "dwd_icon",
       "source": "Open-Meteo data_spatial / model owner",
       "license": "CC BY 4.0; attribution Open-Meteo and originating NWP center",
-      "generated_at_utc": "2026-11-30T11:38:30Z",
-      "init_utc": "2026-11-30T06:00:00Z",
-      "valid_utc": "2026-12-01T06:00:00Z",
+      "generated_at_utc": "2026-12-01T04:44:44Z",
+      "init_utc": "2026-11-30T12:00:00Z",
+      "valid_utc": "2026-12-01T12:00:00Z",
       "projection": "EPSG:4326 equirectangular",
       "bbox_wgs84": [
         -180.0,
@@ -393,10 +393,10 @@
           "file": "icon/t2m.webp",
           "variable": "temperature_2m",
           "units": "°C",
-          "sha256": "7a09f85624c9df63ae05f317d117d7aaad0329ec3d59effa53d53bfb608584e6",
+          "sha256": "8b824a9c24b02515fa38fe68b0d37b21fd68326ac1c53ae96124a29a09a846b4",
           "logical_model": "icon",
-          "init_utc": "2026-11-30T06:00:00Z",
-          "valid_utc": "2026-12-01T06:00:00Z",
+          "init_utc": "2026-11-30T12:00:00Z",
+          "valid_utc": "2026-12-01T12:00:00Z",
           "lead_hours": 24,
           "source_grid_bbox_centers_wgs84": [
             -180,
@@ -422,17 +422,17 @@
           "width": 2879,
           "height": 1441,
           "finite_fraction": 1.0,
-          "min": -43.1,
-          "max": 45.75
+          "min": -46.45,
+          "max": 43.0
         },
         "z500": {
           "file": "icon/z500.webp",
           "variable": "geopotential_height_500hPa",
           "units": "dam",
-          "sha256": "d2306fc28b9d94b32cecdad64a88926cbfd0da7552b01977138e5272599d71ca",
+          "sha256": "3fef4986eb76307e74c5ccdf9f1aa1e1034ba25b3ba95f57a9951a06629c14a0",
           "logical_model": "icon",
-          "init_utc": "2026-11-30T06:00:00Z",
-          "valid_utc": "2026-12-01T06:00:00Z",
+          "init_utc": "2026-11-30T12:00:00Z",
+          "valid_utc": "2026-12-01T12:00:00Z",
           "lead_hours": 24,
           "source_grid_bbox_centers_wgs84": [
             -180,
@@ -458,17 +458,17 @@
           "width": 2879,
           "height": 1441,
           "finite_fraction": 1.0,
-          "min": 488.9,
-          "max": 597.4
+          "min": 491.9,
+          "max": 597.7
         },
         "mslp": {
           "file": "icon/mslp.webp",
           "variable": "pressure_msl",
           "units": "hPa",
-          "sha256": "88a5569b6ebe2d4a61287b12fc6752525723370104e632554e6f881ba6eb5f93",
+          "sha256": "943459c5c232cfa71f8fede7a1b60323f0b11c40c5b9771378273b86a2a4fceb",
           "logical_model": "icon",
-          "init_utc": "2026-11-30T06:00:00Z",
-          "valid_utc": "2026-12-01T06:00:00Z",
+          "init_utc": "2026-11-30T12:00:00Z",
+          "valid_utc": "2026-12-01T12:00:00Z",
           "lead_hours": 24,
           "source_grid_bbox_centers_wgs84": [
             -180,
@@ -494,8 +494,8 @@
           "width": 2879,
           "height": 1441,
           "finite_fraction": 1.0,
-          "min": 948.5,
-          "max": 1043.1
+          "min": 953.8,
+          "max": 1041.3
         }
       },
       "full_globe": true,
@@ -508,9 +508,9 @@
       "source_domain": "ukmo_global_deterministic_10km",
       "source": "Open-Meteo data_spatial / model owner",
       "license": "CC BY 4.0; attribution Open-Meteo and originating NWP center",
-      "generated_at_utc": "2026-11-30T11:38:34Z",
-      "init_utc": "2026-11-30T00:00:00Z",
-      "valid_utc": "2026-12-01T00:00:00Z",
+      "generated_at_utc": "2026-12-01T04:44:51Z",
+      "init_utc": "2026-11-30T18:00:00Z",
+      "valid_utc": "2026-12-01T18:00:00Z",
       "projection": "EPSG:4326 equirectangular",
       "bbox_wgs84": [
         -180.0,
@@ -525,10 +525,10 @@
           "file": "ukmo/t2m.webp",
           "variable": "temperature_2m",
           "units": "°C",
-          "sha256": "8cbdb73c052116ceb017f1281d1b5bfef3c87e57093c767a171a13f3ac1a7950",
+          "sha256": "05d05ac5354ea194726224f184bfce9353b8e614e2929d8fb988202d8e239a5a",
           "logical_model": "ukmo",
-          "init_utc": "2026-11-30T00:00:00Z",
-          "valid_utc": "2026-12-01T00:00:00Z",
+          "init_utc": "2026-11-30T18:00:00Z",
+          "valid_utc": "2026-12-01T18:00:00Z",
           "lead_hours": 24,
           "source_grid_bbox_centers_wgs84": [
             -180,
@@ -554,17 +554,17 @@
           "width": 2560,
           "height": 1920,
           "finite_fraction": 1.0,
-          "min": -49.85,
-          "max": 39.15
+          "min": -50.7,
+          "max": 39.65
         },
         "z500": {
           "file": "ukmo/z500.webp",
           "variable": "geopotential_height_500hPa",
           "units": "dam",
-          "sha256": "8a973c9f5fea5b51534fd657378eb01a5cd73134e0357c5aee1cb7f1876ad5d3",
+          "sha256": "7f218b231da075f58cc662514805da4334bcd64cf8f70bc5d6ad3bfc93e47f4d",
           "logical_model": "ukmo",
-          "init_utc": "2026-11-30T00:00:00Z",
-          "valid_utc": "2026-12-01T00:00:00Z",
+          "init_utc": "2026-11-30T18:00:00Z",
+          "valid_utc": "2026-12-01T18:00:00Z",
           "lead_hours": 24,
           "source_grid_bbox_centers_wgs84": [
             -180,
@@ -590,17 +590,17 @@
           "width": 2560,
           "height": 1920,
           "finite_fraction": 1.0,
-          "min": 483.0,
-          "max": 598.2
+          "min": 490.2,
+          "max": 595.9
         },
         "mslp": {
           "file": "ukmo/mslp.webp",
           "variable": "pressure_msl",
           "units": "hPa",
-          "sha256": "38c608db824bf8c6aea8e22f34fd9b3536cadaf30324119f514cc1227387eca6",
+          "sha256": "9cc19acb4c62b01a10dfa7da94c96451f2b07d92dbbb2636918498152429ae26",
           "logical_model": "ukmo",
-          "init_utc": "2026-11-30T00:00:00Z",
-          "valid_utc": "2026-12-01T00:00:00Z",
+          "init_utc": "2026-11-30T18:00:00Z",
+          "valid_utc": "2026-12-01T18:00:00Z",
           "lead_hours": 24,
           "source_grid_bbox_centers_wgs84": [
             -180,
@@ -626,8 +626,8 @@
           "width": 2560,
           "height": 1920,
           "finite_fraction": 1.0,
-          "min": 942.7,
-          "max": 1041.7
+          "min": 954.8,
+          "max": 1038.6
         }
       },
       "full_globe": true,
