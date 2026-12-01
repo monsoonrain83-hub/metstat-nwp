@@ -18,7 +18,44 @@ SOURCES = {
     "aigfs": ("ncep_aigfs025", (1440,721,-90,-180,.25,.25)),
     "graphcast": ("ncep_gfs_graphcast025", (1440,721,-90,-180,.25,.25)),
 }
-FIELDS = ("temperature_2m", "pressure_msl", "geopotential_height_500hPa")
+# Preserve the true model ID and grid: never infer an unavailable field from another model.
+from global_nwp_stage import DOMAINS
+for model, domain in DOMAINS.items():
+    if domain in N.GRIDS:
+        SOURCES[model] = (domain, N.GRIDS[domain])
+FIELDS = ("temperature_2m", "precipitation", "snowfall_water_equivalent",
+          "geopotential_height_500hPa", "pressure_msl")
+# The source documents precipitation/snowfall as backward sums. Keep individual
+# interval samples raw until native time boundaries and coverage are established.
+LIMITS = {"temperature_2m": (-110, 65), "precipitation": (0, None),
+          "snowfall_water_equivalent": (0, None), "geopotential_height_500hPa": (3500, 6700),
+          "pressure_msl": (800, 1150), "source_orography": (-500, 9000)}
+
+def field_stats(source, field, values):
+    a = np.asarray(validate_global_geometry(source, values), dtype=np.float32)
+    finite = np.isfinite(a)
+    if np.isinf(a).any() or float(finite.mean()) < .98:
+        raise ValueError("insufficient finite coverage")
+    good = a[finite]
+    lo, hi = LIMITS[field]
+    if float(good.min()) < lo or (hi is not None and float(good.max()) > hi):
+        raise ValueError("physical range or units require verification")
+    return a, {"shape": list(a.shape), "finite_fraction": float(finite.mean()),
+               "min": float(good.min()), "max": float(good.max())}
+
+def raw_orography(source):
+    # Do not call legacy hsurf(), whose sentinel replacement can conceal missing data.
+    import shutil
+    reader, cache = source._open(f"openmeteo/data/{source.dom}/static/HSURF.om")
+    try:
+        node = reader if reader.is_array else reader.get_child_by_index(0)
+        if tuple(node.shape) != (source.ny, source.nx):
+            raise ValueError("orography grid mismatch")
+        return np.asarray(node[:, :], dtype=np.float32)
+    finally:
+        reader.close()
+        shutil.rmtree(cache, ignore_errors=True)
+
 UTC = timezone.utc
 
 def acquire(model, out, lead=24, max_age=24):
@@ -39,16 +76,21 @@ def acquire(model, out, lead=24, max_age=24):
             if not src.exists(run,valid):
                 continue
             raw=src.read(run,valid,list(FIELDS))
-            accepted={}
+            accepted={}; stats={}; unavailable={}
             for field in FIELDS:
-                if field not in raw: continue
-                try:
-                    a=validate_global_geometry(src,raw[field])
-                    if float(np.isfinite(a).mean()) < .98: continue
-                except ValueError:
+                if field not in raw:
+                    unavailable[field]="missing native field"
                     continue
-                accepted[field]=np.asarray(a,dtype=np.float32)
-            if not accepted: continue
+                try:
+                    accepted[field],stats[field]=field_stats(src,field,raw[field])
+                except ValueError as exc:
+                    unavailable[field]=str(exc)
+            if not accepted:
+                continue
+            try:
+                accepted["source_orography"],stats["source_orography"]=field_stats(src,"source_orography",raw_orography(src))
+            except Exception as exc:
+                unavailable["source_orography"]=type(exc).__name__
             out=Path(out)
             out.mkdir(parents=True,exist_ok=False)
             data=out/"fields.npz"
@@ -62,7 +104,10 @@ def acquire(model, out, lead=24, max_age=24):
                 "geometry_basis":"pinned upstream grid definition; actual orientation not independently verified",
                 "source":src.tpath(run,valid),
                 "source_license":"Open-Meteo data; review model-specific attribution and terms before publication",
-                "fields":{k:{"shape":list(v.shape),"finite_fraction":float(np.isfinite(v).mean())} for k,v in accepted.items()},
+                "fields":stats,
+                "unavailable":unavailable,
+                "required_for_correction":["independently verified global DEM", "native interval boundaries", "grid orientation", "ERA5 1991-2020 matched Z500 climatology"],
+                "correction_applied":False,
                 "sha256":hashlib.sha256(data.read_bytes()).hexdigest(),
                 "status":"raw_staging_only",
                 "publication_ready":False,
