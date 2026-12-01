@@ -40,13 +40,18 @@ def polygon_mask(lon, lat, polygons):
     return mask.reshape(lon.shape)
 
 
-def correct_iran(identity, variable, native, orography, polygons, region=None):
+def correct_iran(identity, variable, native, orography, polygons, region=None, allow_partial=False):
     import nwp_maps as N
     if variable not in VARIABLES:
         raise ValueError('unsupported correction variable')
     limits = (-110,65) if variable == 'temperature_2m' else (0,None)
     native = checked(native, identity.shape, *limits)
-    oro = checked(orography, identity.shape, -500, 9000)
+    raw_oro = np.asarray(orography,dtype=np.float32)
+    # Match existing regional sea-reference convention ONLY for the exact
+    # documented -999 water flag, not arbitrary negative land elevations.
+    # This is an approximation for mixed coastal/lake cells, not native height.
+    water = raw_oro == -999
+    oro = checked(np.where(water,0,raw_oro), identity.shape, -500, 9000)
     nx,ny,lo,la,dx,dy = identity.grid
     # A fresh region per source/grid avoids cached indices/factors from another grid.
     R = N.Region('iran') if region is None else region
@@ -63,7 +68,7 @@ def correct_iran(identity, variable, native, orography, polygons, region=None):
     if not support.any() or np.any((R.dem[support]<-500)|(R.dem[support]>9000)):
         raise ValueError('missing or invalid Iran DEM')
     R.taper = np.clip(distance_transform_edt(support)/25.0,0,1).astype(np.float32)
-    # No legacy smooth-DEM fallback or below-sea-level sentinel replacement.
+    # No smooth-DEM fallback or conversion of unknown missing elevations.
     src = SimpleNamespace(dom=identity.domain,lo0=lo,la0=la,dx=dx,dy=dy,i0=0,j0=0,hsurf=lambda:oro)
     st = SimpleNamespace(srcs={'main':src})
     interp_oro = R.interp(src,oro)
@@ -98,7 +103,15 @@ def correct_iran(identity, variable, native, orography, polygons, region=None):
     values = np.full(identity.shape,np.nan,np.float32)
     raw_local = native[np.ix_(ys,xs)]
     values[np.ix_(ys,xs)] = raw_local + samples if variable == 'temperature_2m' else raw_local * samples
-    world = merge_iran_correction(identity,variable,native,values,mask)
+    missing = mask & np.isfinite(native) & ~np.isfinite(values)
+    if missing.any() and allow_partial:
+        # An explicitly incomplete staging raster, not a corrected product.
+        # Missing cells inside Iran remain NaN rather than uncorrected values.
+        supported = mask & ~missing
+        world = merge_iran_correction(identity,variable,native,values,supported)
+        world[missing] = np.nan
+    else:
+        world = merge_iran_correction(identity,variable,native,values,mask)
     # Apply only the sampled correction, not a twice-interpolated forecast.
     # Multiplicative precipitation correction preserves native zero exactly.
     a = native[mask]; b = world[mask]
@@ -106,6 +119,10 @@ def correct_iran(identity, variable, native, orography, polygons, region=None):
     weights_area = np.cos(np.deg2rad(la+np.nonzero(mask)[0]*dy))[good]
     qa = {'correction_scope':'iran_only','outside_iran_unchanged':bool(np.array_equal(world[~mask],native[~mask],equal_nan=True)),
           'native_iran_cells':int(mask.sum()),'dem_supported_pixels':int(support.sum()),
+          'unsupported_iran_cells':int(missing.sum()),'complete_iran_correction':not bool(missing.any()),
+          'native_iran_coverage_fraction':float(good.sum()/max(1,np.isfinite(a).sum())),
+          'water_reference_policy':'documented -999 water marker mapped to 0 m as in legacy; coastal approximation',
+          'water_flag_cells_in_iran':int((water&mask).sum()),
           'max_abs_change':float(np.max(np.abs(b[good]-a[good]))),
           'area_weighted_native_sum':float(np.sum(a[good]*weights_area)),
           'area_weighted_corrected_sum':float(np.sum(b[good]*weights_area)),
