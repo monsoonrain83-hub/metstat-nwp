@@ -69,8 +69,10 @@ def correct_iran(identity, variable, native, orography, polygons, region=None):
     base = R.interp(src,native)
     if variable == 'temperature_2m':
         corrected = engine.lapse(st,R,lambda:native)
+        adjustment = corrected - base
     else:
-        corrected = base * engine.precip_factor(st,R)
+        adjustment = engine.precip_factor(st,R)
+        corrected = base * adjustment
     if np.any(~np.isfinite(corrected[support & np.isfinite(base)])):
         raise ValueError('incomplete corrected Iran field')
     # The regional raster is intentionally masked; no correction beyond Iran.
@@ -82,19 +84,18 @@ def correct_iran(identity, variable, native, orography, polygons, region=None):
     local_mask = polygon_mask(LON,LAT,polygons)
     ax,bx,ay,by = R.geo
     coords = np.array([ay+by*LAT-N.FY0,ax+bx*LON-N.FX0])
-    finite = np.isfinite(corrected)
+    finite = support & np.isfinite(adjustment)
     weights = map_coordinates(finite.astype(np.float32),coords,order=1,mode='constant',cval=0,prefilter=False)
-    samples = map_coordinates(np.where(finite,corrected,0),coords,order=1,mode='constant',cval=0,prefilter=False)
+    samples = map_coordinates(np.where(finite,adjustment,0),coords,order=1,mode='constant',cval=0,prefilter=False)
     samples = np.divide(samples,weights,out=np.full_like(samples,np.nan),where=weights>=.5)
     mask = np.zeros(identity.shape,bool)
     mask[np.ix_(ys,xs)] = local_mask
     values = np.full(identity.shape,np.nan,np.float32)
-    values[np.ix_(ys,xs)] = samples
+    raw_local = native[np.ix_(ys,xs)]
+    values[np.ix_(ys,xs)] = raw_local + samples if variable == 'temperature_2m' else raw_local * samples
     world = merge_iran_correction(identity,variable,native,values,mask)
-    # Check no precipitation appears from native zero. Interpolated regional
-    # fields are not suitable for claiming exact parent-cell mass conservation.
-    if variable != 'temperature_2m':
-        world[mask & (native==0)] = 0
+    # Apply only the sampled correction, not a twice-interpolated forecast.
+    # Multiplicative precipitation correction preserves native zero exactly.
     a = native[mask]; b = world[mask]
     good = np.isfinite(a)&np.isfinite(b)
     weights_area = np.cos(np.deg2rad(la+np.nonzero(mask)[0]*dy))[good]
