@@ -45,6 +45,13 @@ def audit(paths):
             sb = read('stage/manifest.json', 4*1024*1024)
             s = json.loads(sb)
             r = json.loads(read('rendered/manifest.json', 4*1024*1024))
+            # This cycle assembler is currently enabled only for AIFS 0.25°.
+            require(s['model']=='aifs' and s['domain']=='ecmwf_aifs025_single'
+                    and s['grid']==[1440,721,-180,-90,.25,.25], 'unexpected AIFS model or grid')
+            require(r['projection']=='EPSG:4326'
+                    and r['image_order']=='north_to_south,west_to_east'
+                    and r['native_cell_bounds']==[-180.125,-90.125,179.875,90.125],
+                    'unexpected raster geometry')
             e = s['source_evidence']
             require(s['publication_ready'] is False and r['publication_ready'] is False and e['boundary_approved'] is False, 'not an unapproved staging artifact')
             require(e['schema'] == 1 and e['boundary_sha256'] == s['boundary_sha256'] and e['orography_error'] is None, 'inconsistent source evidence')
@@ -59,7 +66,9 @@ def audit(paths):
             seen.add(lead)
             require(r['source_manifest_sha256'] == digest(sb) and r['model'] == s['model'] and r['init_utc'] == s['init_utc'] and r['lead_hours'] == lead and r['native_grid'] == s['grid'], 'render identity mismatch')
             schedule = s['source_schedule_hours']
-            require(schedule == sorted(set(schedule)) and 0 in schedule and lead in schedule, 'invalid native schedule')
+            require(isinstance(schedule,list) and all(type(h) is int and 0<=h<=384 for h in schedule)
+                    and schedule == sorted(set(schedule)) and 0 in schedule and lead in schedule,
+                    'invalid native schedule')
             for key, item in e['native_intervals'].items():
                 variable, end_text = key.split(':')
                 end = int(end_text)

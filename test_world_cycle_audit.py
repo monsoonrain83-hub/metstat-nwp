@@ -28,6 +28,8 @@ def fixture(path,lead,run=RUN,missing=False,tamper=False,changed=False):
     sb=json.dumps(s).encode()
     f={**q,'units':q['unit'],'file':'pacc.webp','sha256':digest(b'image'),'render_variant':'corrected_world'}
     r={'source_manifest_sha256':digest(sb),'model':'aifs','init_utc':s['init_utc'],'lead_hours':lead,'native_grid':GRID,'publication_ready':False,'fields':{'pacc':f}}
+    r.update(projection='EPSG:4326',image_order='north_to_south,west_to_east',
+             native_cell_bounds=[-180.125,-90.125,179.875,90.125])
     with ZipFile(path,'w') as z:
         z.writestr('stage/manifest.json',sb);z.writestr('rendered/manifest.json',json.dumps(r))
         z.writestr('stage/pacc.npz',b'array');z.writestr('rendered/pacc.webp',b'bad' if tamper else b'image')
@@ -50,6 +52,19 @@ class CycleTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'missing interval fingerprint'):audit([a,b])
             fixture(b,12,tamper=True)
             with self.assertRaisesRegex(ValueError,'image hash mismatch'):audit([a,b])
+    def test_wrong_projection_rejected(self):
+        with tempfile.TemporaryDirectory() as d:
+            a,b=Path(d)/'a.zip',Path(d)/'b.zip'
+            fixture(a,6)
+            with ZipFile(a) as source, ZipFile(b,'w') as dest:
+                for name in source.namelist():
+                    data=source.read(name)
+                    if name=='rendered/manifest.json':
+                        meta=json.loads(data);meta['projection']='EPSG:3857'
+                        data=json.dumps(meta).encode()
+                    dest.writestr(name,data)
+            with self.assertRaisesRegex(ValueError,'unexpected raster geometry'):
+                audit([b])
     def test_invalid_leads_never_create_output(self):
         with tempfile.TemporaryDirectory() as d:
             out=Path(d)/'out'
