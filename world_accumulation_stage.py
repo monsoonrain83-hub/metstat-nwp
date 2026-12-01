@@ -1,0 +1,125 @@
+"""Accumulate source-native backward-sum intervals from one completed run.
+
+Source contract: https://github.com/open-meteo/open-data#updates-to-real-time-weather-forecasts
+Do not infer hours from a fixed nominal resolution or use other cycles.
+The completed source timestamp list must contain every boundary. Missing
+variables or negative values reject that window; no temporal interpolation.
+This is read-only staging, not a publication path.
+"""
+import argparse
+import hashlib
+import json
+from datetime import datetime,timedelta,timezone
+from pathlib import Path
+import numpy as np
+import nwp_maps as N
+from global_new_models_probe import SOURCES, LEGACY_MODELS, field_stats, raw_orography, orography_stats
+from global_nwp_stage import parse_meta_utc, resolve_cycle
+from world_core_products import Identity, Interval, sum_window, due_windows
+from world_iran_adapter import correct_iran
+
+
+def schedule(meta,run):
+    if meta.get('completed') is not True or resolve_cycle(meta)!=run:
+        raise ValueError('completed exact-cycle metadata required')
+    if not isinstance(meta.get('valid_times'),list):
+        raise ValueError('missing timestamp list')
+    leads=[]
+    for token in meta['valid_times']:
+        hours=(parse_meta_utc(token)-run).total_seconds()/3600
+        if hours!=int(hours) or not 0<=hours<=384:
+            raise ValueError('invalid forecast time')
+        leads.append(int(hours))
+    if len(set(leads))!=len(leads) or 0 not in leads:
+        raise ValueError('duplicate timestamps or no initial boundary')
+    return sorted(leads)
+
+
+def boundaries(leads,start,end):
+    if start not in leads or end not in leads or not start<end:
+        raise ValueError('requested window does not align with native timestamps')
+    times=[t for t in leads if start<=t<=end]
+    return list(zip(times,times[1:]))
+
+
+def accumulate(identity,variable,leads,start,end,read):
+    pairs=boundaries(leads,start,end)
+    return sum_window(identity,variable,start,end,(
+        Interval(identity,variable,'mm',a,b,read(variable,b)) for a,b in pairs))
+
+
+def acquire(model,out,boundary,lead=24,max_age=36):
+    import s3fs
+    if not 1<=lead<=384 or not 1<=max_age<=48:
+        raise ValueError('invalid lead or max age')
+    dom,grid=SOURCES[model]
+    N.GRIDS[dom]=grid
+    src=N.S3Source(dom,s3fs.S3FileSystem(anon=True,default_block_size=262144))
+    src.i0=src.j0=0;src.i1=src.nx;src.j1=src.ny
+    meta=src.jget('latest.json')
+    if not meta:raise RuntimeError('no completed source cycle')
+    run=resolve_cycle(meta)
+    if not timedelta(0)<=datetime.now(timezone.utc)-run<=timedelta(hours=max_age):
+        raise RuntimeError('completed source cycle not fresh')
+    leads=schedule(meta,run)
+    nx,ny,la,lo,dx,dy=grid
+    identity=Identity(model,dom,run,(nx,ny,lo,la,dx,dy))
+    polys=json.loads(boundary.read_text())['polygons']
+    oro=None;oro_error=None
+    try:oro,_=orography_stats(src,raw_orography(src))
+    except Exception as exc:oro_error=type(exc).__name__
+    # At this single lead, read only intervals needed by the scheduled windows.
+    # Cache bounded to this lead, do not keep the full forecast horizon in RAM.
+    windows=[('precipitation',q) for q in due_windows(run,lead,N.PR_WIN)]
+    if model in LEGACY_MODELS:
+        windows += [('snowfall_water_equivalent',q) for q in due_windows(run,lead,N.SN_WIN)]
+    out.mkdir(parents=True,exist_ok=False)
+    results={};missing={}
+    from functools import lru_cache
+    @lru_cache(maxsize=2)
+    def read(variable,end):
+        valid=run+timedelta(hours=end)
+        raw=src.read(run,valid,[variable])
+        if variable not in raw:
+            raise ValueError('native field missing at +%dh'%end)
+        return field_stats(src,variable,raw[variable])[0]
+    for variable,(pid,start,end,scale) in windows:
+        try:
+            pairs=boundaries(leads,start,end)
+            native=accumulate(identity,variable,leads,start,end,read)
+        except (ValueError,KeyError,OSError) as exc:
+            missing[pid]=str(exc);continue
+        arrays={'native_mm':native}
+        q={'variable':variable,'interval_start_hours':start,'interval_end_hours':end,'native_intervals':pairs,
+           'unit':'mm water equivalent','source_timing':'completed source native backward sums',
+           'publication_ready':False,'correction_applied':False,'scale':scale}
+        if oro is not None:
+            try:
+                world,iran,qa=correct_iran(identity,variable,native,oro,polys,allow_partial=True)
+                arrays.update(world_mm=world,iran_mm=iran)
+                q['terrain_qa']=qa
+                q['correction_applied']=bool(qa['complete_iran_correction'])
+            except ValueError as exc:q['correction_error']=str(exc)
+        else:q['correction_error']=oro_error
+        dest=out/(pid+'.npz')
+        np.savez_compressed(dest,**arrays)
+        q['sha256']=hashlib.sha256(dest.read_bytes()).hexdigest()
+        q['native_min']=float(np.nanmin(native));q['native_max']=float(np.nanmax(native))
+        results[pid]=q
+    result={'model':model,'domain':dom,'init_utc':run.isoformat(),'lead_hours':lead,'grid':identity.grid,
+            'source_metadata_sha256':hashlib.sha256(json.dumps(meta,sort_keys=True).encode()).hexdigest(),
+            'boundary_sha256':hashlib.sha256(boundary.read_bytes()).hexdigest(),'products':results,
+            'unavailable':missing,'publication_ready':False}
+    (out/'manifest.json').write_text(json.dumps(result,indent=2))
+    print(json.dumps(result,indent=2))
+    if not results:raise RuntimeError('no complete native accumulation window')
+    return result
+
+
+if __name__=='__main__':
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--model',choices=sorted(SOURCES),required=True)
+    p.add_argument('--out',type=Path,required=True)
+    p.add_argument('--boundary',type=Path,required=True)
+    p.add_argument('--lead',type=int,default=24)
+    a=p.parse_args();acquire(a.model,a.out,a.boundary,a.lead)
