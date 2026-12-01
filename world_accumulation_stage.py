@@ -19,7 +19,7 @@ from world_core_products import Identity, Interval, sum_window, due_windows
 from world_iran_adapter import correct_iran
 
 
-def schedule(meta,run):
+def schedule(meta,run,domain=None):
     if meta.get('completed') is not True or resolve_cycle(meta)!=run:
         raise ValueError('completed exact-cycle metadata required')
     if not isinstance(meta.get('valid_times'),list):
@@ -30,9 +30,22 @@ def schedule(meta,run):
         if hours!=int(hours) or not 0<=hours<=384:
             raise ValueError('invalid forecast time')
         leads.append(int(hours))
-    if len(set(leads))!=len(leads) or 0 not in leads:
-        raise ValueError('duplicate timestamps or no initial boundary')
-    return sorted(leads)
+    if len(set(leads))!=len(leads):
+        raise ValueError('duplicate source timestamps')
+    leads=sorted(leads)
+    if not leads:
+        raise ValueError('empty source timestamp list')
+    if domain == 'ncep_aigfs025':
+        # NOAA NCO inventory f006 APCP is explicitly a 0-6 hour accumulation.
+        # Source: https://www.nco.ncep.noaa.gov/pmb/products/aigfs/aigfs.t00z.sfc.f006.grib2.shtml
+        # Only admit a missing analysis boundary when the reported positive
+        # schedule is exactly six-hourly. Do not fill missing forecast steps.
+        if leads[-1]<6 or [v for v in leads if v>0]!=list(range(6,leads[-1]+1,6)):
+            raise ValueError('AIGFS schedule differs from documented six-hour sequence')
+        if leads[0]==6: leads.insert(0,0)
+    if 0 not in leads:
+        raise ValueError('no verified initial boundary; first available lead +%dh'%leads[0])
+    return leads
 
 
 def boundaries(leads,start,end):
@@ -61,7 +74,7 @@ def acquire(model,out,boundary,lead=24,max_age=36):
     run=resolve_cycle(meta)
     if not timedelta(0)<=datetime.now(timezone.utc)-run<=timedelta(hours=max_age):
         raise RuntimeError('completed source cycle not fresh')
-    leads=schedule(meta,run)
+    leads=schedule(meta,run,dom)
     nx,ny,la,lo,dx,dy=grid
     identity=Identity(model,dom,run,(nx,ny,lo,la,dx,dy))
     polys=json.loads(boundary.read_text())['polygons']
@@ -107,6 +120,7 @@ def acquire(model,out,boundary,lead=24,max_age=36):
         q['native_min']=float(np.nanmin(native));q['native_max']=float(np.nanmax(native))
         results[pid]=q
     result={'model':model,'domain':dom,'init_utc':run.isoformat(),'lead_hours':lead,'grid':identity.grid,
+            'source_schedule_hours':leads,'initial_boundary_evidence':('NOAA NCO f006 APCP 0-6 h' if dom=='ncep_aigfs025' else 'source completed timestamp list'),
             'source_metadata_sha256':hashlib.sha256(json.dumps(meta,sort_keys=True).encode()).hexdigest(),
             'boundary_sha256':hashlib.sha256(boundary.read_bytes()).hexdigest(),'products':results,
             'unavailable':missing,'publication_ready':False}
