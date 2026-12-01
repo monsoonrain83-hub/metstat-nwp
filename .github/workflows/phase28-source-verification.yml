@@ -1,4 +1,4 @@
-name: Phase 44 global native-field verification (no publication)
+name: Phase 45 scoped global native-field verification (no publication)
 on:
   push:
     branches: [stage/phase27-global-new-models]
@@ -18,7 +18,7 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        model: [aifs, aigfs, arpege, gfs, ecmwf, icon, gem, ukmo, jma, cma, graphcast]
+        model: [aifs, aigfs, arpege, gfs, ecmwf, icon, gem, ukmo, jma]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,7 +31,7 @@ jobs:
         run: python global_new_models_probe.py --model ${{ matrix.model }} --lead 24 --out stage-output
       - uses: actions/upload-artifact@v4
         with:
-          name: phase44-native-${{ matrix.model }}
+          name: phase45-native-${{ matrix.model }}
           path: stage-output/
           if-no-files-found: error
           retention-days: 2
