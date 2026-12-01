@@ -1,0 +1,49 @@
+name: Phase 68 bounded AIFS native cycle evidence
+on:
+  push:
+    branches: [stage/phase27-global-new-models]
+    paths: [.github/workflows/phase68-aifs-cycle.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: metstat-aifs-cycle-staging
+  cancel-in-progress: false
+jobs:
+  aifs:
+    if: github.ref == 'refs/heads/stage/phase27-global-new-models'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: python -m unittest -v test_world_cycle_audit test_phase49 test_phase50
+      - run: python iran_boundary_audit.py --out boundary-audit
+      - run: python stage_world_cycle.py --boundary boundary-audit/iran_boundary_10m.json --out cycle --leads 6 12 18 24
+      - name: Verify required frames in one run
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          d=json.loads(Path('cycle/cycle-audit.json').read_text())
+          assert d['publication_ready'] is False
+          assert d['leads']==[6,12,18,24]
+          got={(f['lead'],f['product']) for f in d['frames']}
+          expected={(h,p) for h in (6,12,18,24) for p in ('p6','pacc')} | {(24,'p24')}
+          assert expected<=got, sorted(expected-got)
+          print(d['init_utc'],sorted(got))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase68-aifs-cycle
+          path: |
+            cycle/
+            boundary-audit/
+          if-no-files-found: warn
+          retention-days: 3
