@@ -1,0 +1,38 @@
+name: Phase 77 live preflight and official AIFS comparison
+on:
+  push:
+    branches: [stage/phase27-global-new-models]
+    paths: [.github/workflows/phase77-live-preflight.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  check:
+    if: github.ref == 'refs/heads/stage/phase27-global-new-models'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install requests numpy eccodes ecmwf-opendata
+      - uses: actions/download-artifact@v4
+        with:
+          name: phase68-aifs-cycle
+          run-id: '46705113844'
+          github-token: ${{ github.token }}
+          path: retained
+      - name: Read-only production ping and official comparison
+        env:
+          MX_KEY: ${{ secrets.MX_KEY }}
+        run: python verify_aifs_official.py --retained retained --out evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase77-evidence
+          path: evidence/*.json
+          if-no-files-found: warn
+          retention-days: 3
