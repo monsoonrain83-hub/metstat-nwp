@@ -1,0 +1,32 @@
+name: Phase 51 GFS native 13 km accumulation
+on:
+  push:
+    branches: [stage/phase27-global-new-models]
+    paths: [.github/workflows/phase51-gfs013.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  acquire:
+    if: github.ref == 'refs/heads/stage/phase27-global-new-models'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: python world_accumulation_stage.py --model gfs --domain ncep_gfs013 --lead 24 --boundary phase47_iran_boundary_stage.json --out stage
+      - run: python render_global_stage.py --source stage --out rendered --accumulations
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase51-gfs013
+          path: |
+            stage/
+            rendered/
+          if-no-files-found: error
+          retention-days: 2
