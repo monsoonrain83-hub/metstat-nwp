@@ -72,30 +72,9 @@ def acquire(model,out):
     raise RuntimeError('no fresh single cycle with complete initial 0..24h field coverage')
 
 def publish(directory,reviewed):
-    import requests
-    if not reviewed:raise ValueError('explicit review of actual data and provenance is required')
-    directory=Path(directory);m=json.loads((directory/'publish.json').read_text())
-    if m.get('status')!='review_required' or m.get('source_model') not in IDS or m.get('model')!=IDS[m['source_model']]:raise ValueError('unexpected staging manifest')
-    run=datetime.strptime(m['run'],'%Y%m%d%H').replace(tzinfo=UTC)
-    if not timedelta(0)<=datetime.now(UTC)-run<=timedelta(hours=24):raise ValueError('staged cycle no longer fresh')
-    rows=m['items']; expected=[(run+timedelta(hours=h)).strftime('%Y%m%d%H') for h in LEADS]
-    if [r['valid'] for r in rows]!=expected:raise ValueError('missing or mixed-cycle frames')
-    files=[]
-    for r in rows:
-        name='t2m_'+r['valid']+'.webp';b=(directory/name).read_bytes()
-        if digest(b)!=r['sha256']:raise ValueError('staged file changed')
-        files.append(('png[]',(name,b,'image/webp')))
-    host=os.environ.get('MX_HOST','').rstrip('/');key=os.environ.get('MX_KEY','')
-    if host!='https://wtafkik.ir/online' or not key:raise ValueError('set the approved HTTPS host and secret in environment')
-    url=host+'/nwp_upload.php';headers={'X-Upload-Key':key}
-    with requests.Session() as session:
-        p=session.post(url,params={'a':'ping'},headers=headers,timeout=20,allow_redirects=False)
-        p.raise_for_status()
-        if p.status_code!=200 or 'worldbatch-v1' not in p.json().get('caps',[]):raise RuntimeError('host is not ready')
-        r=session.post(url,params={'a':'worldbatch'},headers=headers,data={'model':m['model'],'run':m['run'],'list':json.dumps({'scale':m['scale'],'items':rows},ensure_ascii=False)},files=files,timeout=120,allow_redirects=False)
-        r.raise_for_status();j=r.json()
-        if r.status_code!=200 or j.get('ok') is not True or j.get('accepted')!=len(rows):raise RuntimeError('publication not confirmed')
-        return j
+    """Retired raw-T2m publisher: preserve CLI compatibility, fail before network."""
+    raise RuntimeError("worldbatch-v1 retired: elevation-corrected publisher required")
+
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest='action',required=True)
