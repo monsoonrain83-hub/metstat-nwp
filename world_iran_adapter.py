@@ -1,0 +1,107 @@
+"""Bridge global physical rasters to the existing Iran elevation engine.
+
+No changes to the legacy physics. No host writes. Inputs must already have
+verified geolocation, units, source/run identity and precipitation interval.
+Return world native-grid field plus the high-resolution Iran field separately;
+the former cannot resolve all subgrid redistribution. A coarse boundary is
+for staging only, never proof of a production national mask.
+"""
+from types import SimpleNamespace
+import numpy as np
+from scipy.ndimage import distance_transform_edt, map_coordinates
+from matplotlib.path import Path
+from world_core_products import checked, merge_iran_correction
+
+VARIABLES = ('temperature_2m', 'precipitation', 'snowfall_water_equivalent')
+
+
+def polygon_mask(lon, lat, polygons):
+    lon, lat = np.broadcast_arrays(lon, lat)
+    pts = np.column_stack((lon.ravel(), lat.ravel()))
+    mask = np.zeros(len(pts), dtype=bool)
+    for rings in polygons:
+        if not rings:
+            raise ValueError('empty polygon')
+        result = np.ones(len(pts), bool)
+        for j, ring in enumerate(rings):
+            ring = np.asarray(ring, dtype=float)
+            if (ring.ndim != 2 or ring.shape[1] != 2 or len(ring) < 4
+                or not np.isfinite(ring).all() or not np.array_equal(ring[0],ring[-1])
+                or np.any((ring[:,0]<43)|(ring[:,0]>64)|(ring[:,1]<24)|(ring[:,1]>41))):
+                raise ValueError('invalid Iran polygon ring')
+            inside = Path(ring).contains_points(pts)
+            result &= inside if j == 0 else ~inside
+        mask |= result
+    return mask.reshape(lon.shape)
+
+
+def correct_iran(identity, variable, native, orography, polygons, region=None):
+    import nwp_maps as N
+    if variable not in VARIABLES:
+        raise ValueError('unsupported correction variable')
+    limits = (-110,65) if variable == 'temperature_2m' else (0,None)
+    native = checked(native, identity.shape, *limits)
+    oro = checked(orography, identity.shape, -500, 9000)
+    nx,ny,lo,la,dx,dy = identity.grid
+    # A fresh region per source/grid avoids cached indices/factors from another grid.
+    R = N.Region('iran') if region is None else region
+    R._idx = {}
+    R.dem = np.asarray(R.dem,dtype=np.float32).copy()
+    if R.dem.shape != R.lon.shape or R.dem.shape != R.lat.shape:
+        raise ValueError('Iran DEM geometry mismatch')
+    if (np.nanmin(R.lon) < lo or np.nanmax(R.lon) > lo+(nx-1)*dx
+        or np.nanmin(R.lat) < la or np.nanmax(R.lat) > la+(ny-1)*dy):
+        raise ValueError('source does not cover Iran DEM')
+    inside = polygon_mask(R.lon,R.lat,polygons)
+    R.dem[~inside] = np.nan
+    support = np.isfinite(R.dem)
+    if not support.any() or np.any((R.dem[support]<-500)|(R.dem[support]>9000)):
+        raise ValueError('missing or invalid Iran DEM')
+    R.taper = np.clip(distance_transform_edt(support)/25.0,0,1).astype(np.float32)
+    # No legacy smooth-DEM fallback or below-sea-level sentinel replacement.
+    src = SimpleNamespace(dom=identity.domain,lo0=lo,la0=la,dx=dx,dy=dy,i0=0,j0=0,hsurf=lambda:oro)
+    st = SimpleNamespace(srcs={'main':src})
+    interp_oro = R.interp(src,oro)
+    if not np.isfinite(interp_oro[support]).all():
+        raise ValueError('missing source orography over Iran')
+    # Bind the actual unmodified Engine methods without initializing uploader.
+    engine = object.__new__(N.Engine)
+    base = R.interp(src,native)
+    if variable == 'temperature_2m':
+        corrected = engine.lapse(st,R,lambda:native)
+    else:
+        corrected = base * engine.precip_factor(st,R)
+    if np.any(~np.isfinite(corrected[support & np.isfinite(base)])):
+        raise ValueError('incomplete corrected Iran field')
+    # The regional raster is intentionally masked; no correction beyond Iran.
+    corrected = np.where(support & np.isfinite(base), corrected, np.nan).astype(np.float32)
+    # Map Iran values back to the *same* native world grid. Outside unchanged.
+    xs = np.flatnonzero((lo+np.arange(nx)*dx>=43)&(lo+np.arange(nx)*dx<=64))
+    ys = np.flatnonzero((la+np.arange(ny)*dy>=24)&(la+np.arange(ny)*dy<=41))
+    LON,LAT = np.meshgrid(lo+xs*dx,la+ys*dy)
+    local_mask = polygon_mask(LON,LAT,polygons)
+    ax,bx,ay,by = R.geo
+    coords = np.array([ay+by*LAT-N.FY0,ax+bx*LON-N.FX0])
+    finite = np.isfinite(corrected)
+    weights = map_coordinates(finite.astype(np.float32),coords,order=1,mode='constant',cval=0,prefilter=False)
+    samples = map_coordinates(np.where(finite,corrected,0),coords,order=1,mode='constant',cval=0,prefilter=False)
+    samples = np.divide(samples,weights,out=np.full_like(samples,np.nan),where=weights>=.5)
+    mask = np.zeros(identity.shape,bool)
+    mask[np.ix_(ys,xs)] = local_mask
+    values = np.full(identity.shape,np.nan,np.float32)
+    values[np.ix_(ys,xs)] = samples
+    world = merge_iran_correction(identity,variable,native,values,mask)
+    # Check no precipitation appears from native zero. Interpolated regional
+    # fields are not suitable for claiming exact parent-cell mass conservation.
+    if variable != 'temperature_2m':
+        world[mask & (native==0)] = 0
+    a = native[mask]; b = world[mask]
+    good = np.isfinite(a)&np.isfinite(b)
+    weights_area = np.cos(np.deg2rad(la+np.nonzero(mask)[0]*dy))[good]
+    qa = {'correction_scope':'iran_only','outside_iran_unchanged':bool(np.array_equal(world[~mask],native[~mask],equal_nan=True)),
+          'native_iran_cells':int(mask.sum()),'dem_supported_pixels':int(support.sum()),
+          'max_abs_change':float(np.max(np.abs(b[good]-a[good]))),
+          'area_weighted_native_sum':float(np.sum(a[good]*weights_area)),
+          'area_weighted_corrected_sum':float(np.sum(b[good]*weights_area)),
+          'mass_conservation_verified':False,'publication_ready':False}
+    return world, corrected, qa
