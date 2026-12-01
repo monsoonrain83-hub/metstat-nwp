@@ -1,4 +1,4 @@
-name: Phase 28 global model validation
+name: Phase 47 scoped legacy staging validation
 on:
   push:
     branches: [stage/phase27-global-new-models]
@@ -13,11 +13,6 @@ on:
       - global_models_v1.json
       - .github/workflows/phase28-global-models.yml
   workflow_dispatch:
-    inputs:
-      publish:
-        description: "Publish to wtafkik.ir ONLY after matching host release installed"
-        type: boolean
-        default: false
 permissions:
   contents: read
 concurrency:
@@ -31,9 +26,11 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        model: [arpegew, jmaw, cmaw, aifsw, aigfsw, graphcast]
+        model: [arpegew, jmaw, aifsw, aigfsw]
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -46,8 +43,3 @@ jobs:
           path: stage/${{ matrix.model }}/
           if-no-files-found: error
           retention-days: 7
-      - name: Publish only after explicit dispatch and successful acquisition
-        if: github.event_name == 'workflow_dispatch' && inputs.publish
-        env:
-          NWP_UPLOAD_KEY: ${{ secrets.MX_KEY }}
-        run: python global_new_models.py --registry global_models_v1.json --model "${{ matrix.model }}" --out "publish/${{ matrix.model }}" --publish
