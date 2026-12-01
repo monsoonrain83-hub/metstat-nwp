@@ -68,18 +68,23 @@ def orography_stats(source, values):
     coverage over the verified Iran mask is separately checked by the adapter.
     """
     a=np.asarray(validate_global_geometry(source,values),dtype=np.float32)
+    water=(a == -999)
     valid=np.isfinite(a)&(a>=-500)&(a<=9000)
+    # Pinned Open-Meteo ElevationLsmGenerator.swift: -999 marks water cells.
+    # Preserve the flag in the raw staging array. Never replace other invalid elevations.
+    usable=valid|water
     lo=source.lo0+np.arange(source.nx)*source.dx
     la=source.la0+np.arange(source.ny)*source.dy
     vicinity=(lo[None,:]>=43)&(lo[None,:]<=64)&(la[:,None]>=24)&(la[:,None]<=41)
-    if not vicinity.any() or not np.any(valid&vicinity):
+    if not vicinity.any() or not np.any(usable&vicinity):
         raise ValueError('no physically valid source elevations in Iran vicinity')
     good=a[valid]
     stats={'shape':list(a.shape),'finite_fraction':float(valid.mean()),
            'iran_vicinity_valid_fraction':float(valid[vicinity].mean()),
-           'invalid_cells':int((~valid).sum()),'min':float(good.min()),'max':float(good.max()),
-           'invalid_policy':'NaN; never replace with sea level'}
-    return np.where(valid,a,np.nan).astype(np.float32),stats
+           'water_flag_cells':int(water.sum()),'iran_vicinity_water_flags':int((water&vicinity).sum()),
+           'invalid_cells':int((~usable).sum()),'min':float(good.min()),'max':float(good.max()),
+           'invalid_policy':'NaN except documented -999 water flag; preserve flag until correction'}
+    return np.where(usable,a,np.nan).astype(np.float32),stats
 
 UTC = timezone.utc
 
