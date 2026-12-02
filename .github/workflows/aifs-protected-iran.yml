@@ -1,0 +1,47 @@
+name: AIFS exact protected Iran geometry and official source
+on:
+  push:
+    branches: [stage/phase27-global-new-models]
+    paths: [.github/workflows/aifs-protected-iran.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: aifs-protected-iran
+  cancel-in-progress: false
+jobs:
+  aifs:
+    if: github.ref == 'refs/heads/stage/phase27-global-new-models'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt eccodes ecmwf-opendata
+      - run: python site_iran_boundary.py --out boundary-audit/iran_boundary_site.json
+      - run: python stage_world_cycle.py --boundary boundary-audit/iran_boundary_site.json --out cycle --leads 6 12 18 24
+      - name: Compare exact same run with ECMWF
+        run: |
+          mkdir -p evidence
+          python - <<'PY'
+          from pathlib import Path
+          import json
+          from verify_aifs_official import compare
+          r=compare(Path('.'),Path('evidence'))
+          Path('evidence/official-comparison.json').write_text(json.dumps(r,indent=2,allow_nan=False))
+          print(json.dumps(r,indent=2,allow_nan=False))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aifs-protected-iran
+          path: |
+            boundary-audit/
+            cycle/
+            evidence/official-comparison.json
+          if-no-files-found: warn
+          retention-days: 3
