@@ -1,0 +1,24 @@
+name: AIFS reviewed production
+on:
+  schedule:
+    - cron: '20 3,9,15,21 * * *'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish reviewed AIFS maps if the host policy is installed
+        type: boolean
+        default: true
+  push:
+    branches: [main]
+    paths: [.github/workflows/aifs-reviewed-production.yml]
+permissions:
+  contents: read
+  actions: read
+  id-token: write
+jobs:
+  reviewed:
+    uses: monsoonrain83-hub/metstat-nwp/.github/workflows/aifs-reviewed-worker.yml@5a118f8a327eba9f8a342b3acafdfc4b07d4f9a6
+    with:
+      publish: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish) }}
+    secrets:
+      MX_KEY: ${{ secrets.MX_KEY }}
