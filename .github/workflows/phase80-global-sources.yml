@@ -1,0 +1,36 @@
+name: Phase 80 official AIGFS native source
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sources:
+    if: github.ref == 'refs/heads/stage/phase27-global-new-models'
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install numpy requests eccodes
+      - run: python -m unittest -v test_official_aigfs_native
+      - name: Official AIGFS 4 intervals
+        id: aigfs
+        continue-on-error: true
+        run: python official_aigfs_native.py --out aigfs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase80-global-sources
+          path: |
+            aigfs/
+          if-no-files-found: warn
+          retention-days: 5
+      - name: Require official AIGFS acquisition
+        if: always()
+        env:
+          AIGFS: ${{ steps.aigfs.outcome }}
+        run: test "$AIGFS" = success

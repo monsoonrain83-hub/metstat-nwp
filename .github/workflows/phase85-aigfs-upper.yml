@@ -1,0 +1,26 @@
+name: Phase 85 official AIGFS upper fields
+on:
+  push:
+    branches: [stage/phase27-global-new-models]
+    paths: [.github/workflows/phase85-aigfs-upper.yml, official_aigfs_upper.py, test_aigfs_upper.py]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: python -m unittest -v test_aigfs_upper test_official_aigfs_native
+      - run: python official_aigfs_upper.py --out upper
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phase85-aigfs-upper
+          path: upper/
+          retention-days: 3

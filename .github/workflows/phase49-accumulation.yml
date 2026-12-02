@@ -1,0 +1,96 @@
+name: Phase 54 native accumulation and terrain staging
+on:
+  push:
+    branches: [stage/phase27-global-new-models]
+    paths: [world_accumulation_stage.py, iran_boundary_audit.py, publication_stage_audit.py, test_publication_stage_audit.py, render_global_stage.py, test_phase50.py, test_phase49.py, world_iran_adapter.py, global_new_models_probe.py, .github/workflows/phase49-accumulation.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: phase49-accumulation
+  cancel-in-progress: true
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: python -m unittest -v test_publication_stage_audit test_phase50 test_phase49 test_world_iran_adapter test_phase46_science test_world_core_products
+      - name: Prepare pinned finer boundary for staging only
+        run: python iran_boundary_audit.py --out boundary-audit
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phase54-boundary
+          path: boundary-audit/
+          if-no-files-found: error
+          retention-days: 2
+  accumulate:
+    needs: tests
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/stage/phase27-global-new-models'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        model: [aifs, aigfs, arpege, jma, gfs, ecmwf, icon, gem, ukmo]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: phase54-boundary
+          path: boundary-audit
+      - name: Acquire verified native accumulation
+        env:
+          MODEL: ${{ matrix.model }}
+        run: |
+          args=()
+          if [[ "$MODEL" == gfs ]]; then args+=(--domain ncep_gfs013); fi
+          python world_accumulation_stage.py --model "$MODEL" --lead 24 --boundary boundary-audit/iran_boundary_10m.json --out stage "${args[@]}"
+      - run: python render_global_stage.py --source stage --out rendered --accumulations
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase50-${{ matrix.model }}
+          path: |
+            stage/
+            rendered/
+          if-no-files-found: error
+          retention-days: 2
+
+  summarize:
+    needs: [tests, accumulate]
+    if: always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/stage/phase27-global-new-models'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: phase50-*
+          path: model-artifacts
+      - run: python publication_stage_audit.py --root model-artifacts --out release-audit.json --summary "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phase54-release-audit
+          path: release-audit.json
+          if-no-files-found: error
+          retention-days: 7

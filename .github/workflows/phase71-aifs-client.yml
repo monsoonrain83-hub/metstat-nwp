@@ -1,0 +1,41 @@
+name: Phase 71 AIFS offline release client tests
+on:
+  push:
+    branches: [stage/phase27-global-new-models]
+    paths: [.github/workflows/phase71-aifs-client.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    if: github.ref == 'refs/heads/stage/phase27-global-new-models'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: phase68-aifs-cycle
+          run-id: '46705113844'
+          github-token: ${{ github.token }}
+          path: retained
+      - name: Repackage only retained evidence
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile, ZIP_STORED
+          root=Path('retained')
+          with ZipFile('retained.zip','w',compression=ZIP_STORED) as z:
+              for p in sorted(root.rglob('*')):
+                  if p.is_file(): z.write(p,p.relative_to(root))
+          PY
+      - name: Offline client and exact-cycle tests
+        env:
+          AIFS_TEST_ARCHIVE: retained.zip
+        run: python -m unittest -v test_release_aifs_cycle test_release_aifs_real test_world_cycle_audit

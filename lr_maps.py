@@ -49,7 +49,49 @@ def regrid(arr, lon, lat):
     a = np.where(np.isfinite(arr), arr, np.nanmean(arr))
     return map_coordinates(a, [iy, ix], order=3, mode='nearest').astype(np.float32)
 
-def read_nc(path, vname):
+def decode_target_months(values, units, calendar, year, month):
+    """Decode CPC relative lead months or absolute CF target dates.
+    Reject unknown axes and implausible future months rather than guessing.
+    """
+    from datetime import datetime
+    import netCDF4
+    t = np.ma.asarray(values, dtype=float).ravel()
+    if np.ma.getmaskarray(t).any() or not np.isfinite(t).all() or not len(t):
+        raise ValueError('invalid NMME target coordinate')
+    units = str(units or '').strip().lower()
+    if ' since ' in units:
+        if units.startswith(('month since ','months since ')):
+            # CPC's absolute month coordinate uses calendar-month numbering
+            # even when its calendar attribute is absent or Gregorian.
+            # Decode only the origin via cftime, not the full target axis.
+            origin=netCDF4.num2date(0,units,calendar='360_day')
+            datetime(origin.year,origin.month,origin.day)
+            if (origin.day,origin.hour,origin.minute,origin.second,origin.microsecond)!=(1,0,0,0,0):
+                # Actual CPC November 2026 anomaly: 802..813 months since
+                # 1960-01-02 21:00:00. Integer month offsets preserve the
+                # calendar month regardless of the day/time of the origin.
+                # Fractional offsets with a shifted origin remain ambiguous.
+                if not np.all(np.abs(t-np.rint(t))<1e-7):
+                    raise ValueError('ambiguous fractional target with shifted origin')
+                t=np.rint(t)
+            offs=[(origin.year-year)*12+origin.month-month+math.floor(x+1e-8) for x in t]
+        else:
+            dates=netCDF4.num2date(t,units,calendar=calendar or 'standard')
+            offs=[(d.year-year)*12+d.month-month for d in dates]
+    else:
+        if units not in ('','month','months','month(s)','months after initialization','months after initial time'):
+            raise ValueError('unverified target units: '+units)
+        # Only small relative leads qualify; absolute values without units
+        # cannot be inferred or rounded into fictitious forecasts.
+        if np.any(t<0) or np.any(t>=13):
+            raise ValueError('unverified absolute NMME target coordinate')
+        offs=[math.floor(x+1e-8) for x in t]
+    if any(x<0 or x>12 for x in offs) or offs!=sorted(set(offs)):
+        raise ValueError('NMME target months outside forecast horizon or duplicate')
+    return offs
+
+
+def read_nc(path, vname, year, month):
     """خروجی: data(lead,lat,lon), lon, lat, offs(ماه‌های پس از آغاز اجرا), units
     فایل‌های CPC/NMME متغیر دادهٔ عمومی «fcst» دارند (ابعاد: initial_time, ensmem, target, lat, lon)."""
     import netCDF4
@@ -79,12 +121,16 @@ def read_nc(path, vname):
     if tk is None: raw = raw[None]; dims = ['target'] + dims; tk = 'target'
     data = np.transpose(raw, [dims.index(tk), next(i for i, d in enumerate(dims) if isl(d)), next(i for i, d in enumerate(dims) if iso(d))])
     lon = np.array(vs[lonk][:], float); lat = np.array(vs[latk][:], float)
-    offs = None
     tn = next((k for k in vs if k.lower() == tk), None)
-    if tn:
-        t = np.array(vs[tn][:], float).ravel()
-        if len(t) == data.shape[0]: offs = [int(round(x - 0.5)) for x in t]
-    if offs is None: offs = list(range(data.shape[0]))
+    if not tn or len(vs[tn][:].ravel()) != data.shape[0]:
+        ds.close()
+        raise ValueError('missing target month coordinate')
+    try:
+        offs=decode_target_months(vs[tn][:],getattr(vs[tn],'units',''),
+                                  getattr(vs[tn],'calendar','standard'),year,month)
+    except Exception:
+        ds.close()
+        raise
     log(f'  nc: var={key} dims={v.dimensions} units="{units}" shape={tuple(data.shape)} offs={offs[:4]}..')
     ds.close(); return data, lon, lat, offs, units
 
@@ -100,6 +146,17 @@ def too_old(run, now=None, max_days=None):
 
 def month_add(y, m, k): m += k; return y + (m - 1) // 12, (m - 1) % 12 + 1
 
+def anomaly_file(files, variable, ym, model_key, folder):
+    """Select exact model, variable, month and anomaly; never use first match."""
+    prefix='NMME' if model_key=='nmme' else folder
+    name=re.compile(re.escape(prefix)+r'\.'+re.escape(variable)+r'\.'+
+                    re.escape(ym)+r'(?:\.[A-Za-z0-9_-]+)*\.anom\.nc',re.I)
+    hits=sorted(set(f for f in files if name.fullmatch(f)))
+    if len(hits)!=1:
+        raise ValueError('missing or ambiguous exact anomaly file: '+model_key+'/'+variable)
+    return hits[0]
+
+
 def run_model(up, mkey, init_dirs, a):
     folder, label, en = MODELS[mkey]; d = find_dir(folder)
     if not d: log(f'  ✗ {mkey}: پوشه‌ای شبیه {folder} در CPC نیست'); return 0
@@ -110,11 +167,13 @@ def run_model(up, mkey, init_dirs, a):
     files = [f for f in links(d + sub) if f.endswith('.nc')]
     made = 0; started = False
     for vn, (pid, fa, unit, cat, sc, mul) in VARS.items():
-        fs = [f for f in files if vn in f.lower()]
-        if not fs: log(f'  ✗ {mkey}: فایل {vn} نیست'); continue
+        try:
+            selected=anomaly_file(files,vn,ym,mkey,folder)
+        except ValueError as exc:
+            log(f'  ✗ {mkey}: {exc}'); continue
         with tempfile.TemporaryDirectory() as td:
-            p = os.path.join(td, 'x.nc'); open(p, 'wb').write(get(d + sub + fs[0], True))
-            data, lon, lat, offs, units = read_nc(p, vn)
+            p = os.path.join(td, 'x.nc'); open(p, 'wb').write(get(d + sub + selected, True))
+            data, lon, lat, offs, units = read_nc(p, vn, y0, m0)
             m_ = mul if (vn != 'prate' or not units or re.search(r'(s-1|/s|s\^-1)', units.replace(' ', ''), re.I)) else 1.0
         if not started:
             up.call('begin', js={'model': mkey, 'run': run, 'name': mkey.upper(), 'label': label, 'info': dict(tclass='monthly', res='1°', cyc='ماهانه', prov='NOAA CPC / NMME'),
@@ -126,7 +185,7 @@ def run_model(up, mkey, init_dirs, a):
             f = regrid(data[k] * m_, lon, lat)
             if not np.isfinite(f).any(): continue
             dat, _ = N.render_me(None, f, sc)
-            up.put(mkey, run, f'me/{pid}_{valid}.webp', dat, dict(s=k)); made += 1
+            up.put(mkey, run, f'me/{pid}_{valid}.webp', dat, dict(s=offs[k])); made += 1
     if started: up.wait(); up.call('end', js={'model': mkey, 'run': run}); log(f'✓ {mkey} {run}: {made} نقشه')
     return made
 
@@ -136,9 +195,9 @@ def main():
     if a.mock:
         global get, links, find_dir, read_nc
         rng = np.random.default_rng(1); la = np.arange(-89.5, 90); lo = np.arange(0.5, 360)
-        def read_nc(path, vn): return rng.normal(0, 1.2 if vn == 'tmp2m' else 1.5e-5 if vn == 'prate' else 1, (7, 180, 360)).astype(np.float32), lo, la, list(range(7)), 'kg m-2 s-1'
+        def read_nc(path, vn, year, month): return rng.normal(0, 1.2 if vn == 'tmp2m' else 1.5e-5 if vn == 'prate' else 1, (7, 180, 360)).astype(np.float32), lo, la, list(range(7)), 'kg m-2 s-1'
         find_dir = lambda k: BASE + k + '/'
-        links = lambda u: (['202610/'] if False else []) or (['2026100800/'] if u.endswith('/') and u.count('/') < 7 else ['prate.nc', 'tmp2m.nc'])
+        links = lambda u: (['202610/'] if False else []) or (['2026100800/'] if u.endswith('/') and u.count('/') < 7 else ['NMME.prate.202610.ENSMEAN.anom.nc','NMME.tmp2m.202610.ENSMEAN.anom.nc'])
         get = lambda u, b=False: b'x'
         a.models = 'nmme'
     for mk in a.models.split(','):

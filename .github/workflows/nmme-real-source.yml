@@ -1,0 +1,21 @@
+name: NMME real source and anomaly selection
+on:
+  push:
+    branches: [stage/phase27-global-new-models]
+    paths: [lr_maps.py, test_lr_target_months.py, verify_nmme_real.py, .github/workflows/nmme-real-source.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: python -m unittest -v test_lr_target_months
+      - run: python verify_nmme_real.py

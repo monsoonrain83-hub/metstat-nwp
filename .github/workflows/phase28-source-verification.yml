@@ -1,0 +1,37 @@
+name: Phase 45 scoped global native-field verification (no publication)
+on:
+  push:
+    branches: [stage/phase27-global-new-models]
+    paths: [".github/workflows/phase28-source-verification.yml", "global_new_models_probe.py", "global_new_models_pipeline.py"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: phase28-source-verification
+  cancel-in-progress: true
+jobs:
+  acquire:
+    if: github.ref == 'refs/heads/stage/phase27-global-new-models'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        model: [aifs, aigfs, arpege, gfs, ecmwf, icon, gem, ukmo, jma]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Read exact 24h native fields and source orography (no publication)
+        run: python global_new_models_probe.py --model ${{ matrix.model }} --lead 24 --out stage-output
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phase45-native-${{ matrix.model }}
+          path: stage-output/
+          if-no-files-found: error
+          retention-days: 2
