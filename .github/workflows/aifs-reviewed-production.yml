@@ -17,7 +17,7 @@ permissions:
   id-token: write
 jobs:
   reviewed:
-    uses: monsoonrain83-hub/metstat-nwp/.github/workflows/aifs-reviewed-worker.yml@5a118f8a327eba9f8a342b3acafdfc4b07d4f9a6
+    uses: monsoonrain83-hub/metstat-nwp/.github/workflows/aifs-reviewed-worker.yml@213596c5cf234f362dcf5698401763955ed5a97d
     with:
       publish: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish) }}
     secrets:
