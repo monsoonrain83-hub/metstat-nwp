@@ -1,0 +1,79 @@
+name: AIFS reviewed release (pinned worker)
+on:
+  workflow_call:
+    secrets:
+      MX_KEY:
+        required: true
+    inputs:
+      publish:
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  actions: read
+  id-token: write
+concurrency:
+  group: metstat-reviewed-aifs-release
+  cancel-in-progress: false
+jobs:
+  aifs:
+    if: github.repository == 'monsoonrain83-hub/metstat-nwp' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - name: Check installed release policy before compute
+        id: ready
+        env:
+          MX_KEY: ${{ secrets.MX_KEY }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          python - <<'PY'
+          import os,json,urllib.request
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*a,**kw):return None
+          ready=False
+          try:
+              req=urllib.request.Request('https://wtafkik.ir/online/nwp_world_release.php?a=ping',data=b'',headers={'X-Upload-Key':os.environ['MX_KEY']},method='POST')
+              with urllib.request.build_opener(NoRedirect()).open(req,timeout=20) as r:
+                  d=json.loads(r.read(65536));ready=r.status==200 and d.get('ok') is True and d.get('catalog_engine')=='shared-nwp-v1' and 'worldrelease-oidc-v1' in d.get('caps',[])
+          except Exception:pass
+          print('Installed reviewed policy:',ready)
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:f.write('ready='+str(ready or os.environ['PUBLISH']=='false').lower()+'\n')
+          PY
+      - uses: actions/checkout@v4
+        if: steps.ready.outputs.ready == 'true'
+        with:
+          ref: 5b353847ca2813c5dfb628f0882848082af85ec6
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        if: steps.ready.outputs.ready == 'true'
+        with:
+          python-version: '3.12'
+      - if: steps.ready.outputs.ready == 'true'
+        run: pip install -r requirements.txt eccodes ecmwf-opendata
+      - if: steps.ready.outputs.ready == 'true' && inputs.publish == false
+        uses: actions/download-artifact@v4
+        with:
+          name: aifs-protected-iran
+          run-id: '46887840584'
+          github-token: ${{ github.token }}
+          path: retained
+      - if: steps.ready.outputs.ready == 'true' && inputs.publish == false
+        run: python reviewed_aifs_release.py --root retained
+      - if: steps.ready.outputs.ready == 'true' && inputs.publish == true
+        run: |
+          mkdir -p fresh/evidence
+          python site_iran_boundary.py --out fresh/boundary-audit/iran_boundary_site.json
+          python stage_world_cycle.py --boundary fresh/boundary-audit/iran_boundary_site.json --out fresh/cycle --leads 6 12 18 24
+          python - <<'PY'
+          from pathlib import Path
+          import json
+          from verify_aifs_official import compare
+          r=compare(Path('fresh'),Path('fresh/evidence'))
+          Path('fresh/evidence/official-comparison.json').write_text(json.dumps(r,separators=(',',':')))
+          PY
+      - name: Publish verified maps
+        if: steps.ready.outputs.ready == 'true' && inputs.publish == true
+        env:
+          MX_KEY: ${{ secrets.MX_KEY }}
+        run: python reviewed_aifs_release.py --root fresh --publish
