@@ -1,0 +1,34 @@
+name: Unified NWP live capability check
+on:
+  push:
+    branches: [stage/phase27-global-new-models]
+    paths: [.github/workflows/unified-nwp-live-check.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ping:
+    if: github.ref == 'refs/heads/stage/phase27-global-new-models'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Read-only capability check
+        env:
+          MX_KEY: ${{ secrets.MX_KEY }}
+        run: |
+          python - <<'PY'
+          import os,json,urllib.request,urllib.error
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*a,**kw): return None
+          opener=urllib.request.build_opener(NoRedirect())
+          key=os.environ.get('MX_KEY')
+          if not key: raise SystemExit('credential not configured')
+          url='https://wtafkik.ir/online/nwp_world_release.php?a=ping'
+          req=urllib.request.Request(url,data=b'',headers={'X-Upload-Key':key},method='POST')
+          try:
+              with opener.open(req,timeout=30) as r:
+                  d=json.loads(r.read(65536))
+                  print(json.dumps({'http':r.status,'ok':d.get('ok') is True,'unified':d.get('catalog_engine')=='shared-nwp-v1','approval_required':d.get('release_requires_approval') is True,'world_capability':'worldrelease-v2' in d.get('caps',[]) }))
+          except urllib.error.HTTPError as e:
+              print(json.dumps({'http':e.code,'unified':False}))
+          PY

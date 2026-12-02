@@ -67,7 +67,13 @@ def decode_target_months(values, units, calendar, year, month):
             origin=netCDF4.num2date(0,units,calendar='360_day')
             datetime(origin.year,origin.month,origin.day)
             if (origin.day,origin.hour,origin.minute,origin.second,origin.microsecond)!=(1,0,0,0,0):
-                raise ValueError('month origin must be first day at midnight')
+                # Actual CPC November 2026 anomaly: 802..813 months since
+                # 1960-01-02 21:00:00. Integer month offsets preserve the
+                # calendar month regardless of the day/time of the origin.
+                # Fractional offsets with a shifted origin remain ambiguous.
+                if not np.all(np.abs(t-np.rint(t))<1e-7):
+                    raise ValueError('ambiguous fractional target with shifted origin')
+                t=np.rint(t)
             offs=[(origin.year-year)*12+origin.month-month+math.floor(x+1e-8) for x in t]
         else:
             dates=netCDF4.num2date(t,units,calendar=calendar or 'standard')
