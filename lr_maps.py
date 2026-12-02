@@ -142,8 +142,15 @@ def month_add(y, m, k): m += k; return y + (m - 1) // 12, (m - 1) % 12 + 1
 def anomaly_file(files, variable, ym, model_key, folder):
     """Select exact model, variable, month and anomaly; never use first match."""
     prefix='NMME' if model_key=='nmme' else folder
-    name=re.compile(r'^'+re.escape(prefix)+r'\.'+re.escape(variable)+r'\.'+
-                    re.escape(ym)+r'(?:\.[A-Za-z0-9_-]+)*\.anom\.nc
+    name=re.compile(re.escape(prefix)+r'\.'+re.escape(variable)+r'\.'+
+                    re.escape(ym)+r'(?:\.[A-Za-z0-9_-]+)*\.anom\.nc',re.I)
+    hits=sorted(set(f for f in files if name.fullmatch(f)))
+    if len(hits)!=1:
+        raise ValueError('missing or ambiguous exact anomaly file: '+model_key+'/'+variable)
+    return hits[0]
+
+
+def run_model(up, mkey, init_dirs, a):
     folder, label, en = MODELS[mkey]; d = find_dir(folder)
     if not d: log(f'  ✗ {mkey}: پوشه‌ای شبیه {folder} در CPC نیست'); return 0
     subs = sorted(x for x in links(d) if re.fullmatch(r'\d{8,10}/', x)); 
