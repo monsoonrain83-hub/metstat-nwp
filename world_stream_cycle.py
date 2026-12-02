@@ -153,5 +153,5 @@ def acquire(out,boundary,model='aifs',max_lead=360):
 
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--out',type=Path,required=True);p.add_argument('--boundary',type=Path,required=True)
-    p.add_argument('--max-lead',type=int,default=360);p.add_argument('--model',choices=['aifs'],default='aifs')
+    p.add_argument('--max-lead',type=int,default=360);p.add_argument('--model',choices=['aifs','arpege','jma'],default='aifs')
     a=p.parse_args();acquire(a.out,a.boundary,a.model,a.max_lead)
