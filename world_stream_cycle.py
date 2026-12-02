@@ -70,7 +70,14 @@ def apply_factor(identity,native,f,m):
     a=checked(native,identity.shape,0)
     return merge_iran_correction(identity,'precipitation',a,a*f,m)
 
-def acquire(out,boundary,model='aifs',max_lead=360):
+def select_leads(times,max_lead,temperature_only=False):
+    selected=[h for h in times if h<=max_lead and (not temperature_only or h%6==0)]
+    if len(selected)<2 or selected[0]!=0:raise ValueError('no complete source horizon')
+    if temperature_only and selected!=list(range(0,selected[-1]+1,6)):
+        raise ValueError('missing six-hour temperature frame')
+    return selected
+
+def acquire(out,boundary,model='aifs',max_lead=360,temperature_only=False,retain_arrays=False):
     import s3fs
     if type(max_lead) is not int or not 6<=max_lead<=384:raise ValueError('forecast horizon')
     raw_boundary=boundary.read_bytes()
@@ -88,32 +95,42 @@ def acquire(out,boundary,model='aifs',max_lead=360):
     ident=Identity(model,dom,run,(nx,ny,lo,la,dx,dy))
     raw_oro=raw_orography(src)
     oro,oq=orography_stats(src,raw_oro)
-    f,mask,qa=factor(ident,oro,polys)
+    if temperature_only:
+        f=None;mask=native_mask(ident,polys);qa=None
+    else:
+        f,mask,qa=factor(ident,oro,polys)
     out.mkdir(parents=True,exist_ok=False)
     imgs=out/'world';imgs.mkdir()
-    accum=Windows(ident.shape)
+    accum=None if temperature_only else Windows(ident.shape)
+    if retain_arrays:(out/'arrays').mkdir()
     frames=[];intervals=[];unavailable=[];crosscheck=None;crosscheck_last=None
-    def emit(pid,h,a,scale,start,unit):
+    def emit(pid,h,a,scale,start,unit,native):
         if not np.isfinite(a).all():raise ValueError('missing corrected data')
         valid=(run+timedelta(hours=h)).strftime('%Y%m%d%H')
         name=f'{pid}_{valid}.webp'
         digest=save_webp(scale_rgba(a,scale),imgs/name)
-        frames.append({'product':pid,'lead_hours':h,'valid':valid,'interval_start_hours':start,
+        row={'product':pid,'lead_hours':h,'valid':valid,'interval_start_hours':start,
           'unit':unit,'palette':scale,'sha256':digest,'array_sha256':evidence_array_sha256(a),
-          'file':'world/'+name,'bytes':(imgs/name).stat().st_size,'min':float(a.min()),'max':float(a.max())})
-    selected=[h for h in times if h<=max_lead]
-    if len(selected)<2 or selected[0]!=0:raise ValueError('no complete source horizon')
+          'file':'world/'+name,'bytes':(imgs/name).stat().st_size,'min':float(a.min()),'max':float(a.max()),'native_array_sha256':evidence_array_sha256(native)}
+        if retain_arrays:
+            rel='arrays/'+name.replace('.webp','.npz')
+            np.savez_compressed(out/rel,native=native,world=a)
+            row.update(array_file=rel,array_file_sha256=hashlib.sha256((out/rel).read_bytes()).hexdigest())
+        frames.append(row)
+    selected=select_leads(times,max_lead,temperature_only)
     for h in selected:
         valid=run+timedelta(hours=h)
-        requested=['temperature_2m']+(['precipitation'] if h else [])
+        requested=['temperature_2m']+(['precipitation'] if h and not temperature_only else [])
         data=src.read(run,valid,requested)
         if 'temperature_2m' not in data:raise ValueError('missing T2m at '+str(h))
         t,_=field_stats(src,'temperature_2m',data['temperature_2m'])
         w,_,tq=correct_iran(ident,'temperature_2m',t,oro,polys)
         if not tq['complete_iran_correction'] or not np.array_equal(t[~mask],w[~mask]):
             raise ValueError('temperature correction incomplete')
-        emit('t2m',h,w,'temp',h,'°C')
-        if not h:continue
+        if temperature_only:
+            qa=tq
+        emit('t2m',h,w,'temp',h,'°C',t)
+        if temperature_only or not h:continue
         if 'precipitation' not in data:raise ValueError('missing precipitation at '+str(h))
         p,stats=field_stats(src,'precipitation',data['precipitation'])
         start=accum.end
@@ -135,9 +152,10 @@ def acquire(out,boundary,model='aifs',max_lead=360):
             world=apply_factor(ident,native,f,mask)
             if not np.array_equal(native[~mask],world[~mask]) or np.any((native==0)&(world!=0)):
                 raise ValueError('scope or zero precipitation changed')
-            emit(pid,h,world,scale,a,'mm')
+            emit(pid,h,world,scale,a,'mm',native)
     result={'schema':1,'model':model,'domain':dom,'init_utc':run.isoformat(),'grid':ident.grid,
        'projection':'EPSG:4326','image_order':'north_to_south,west_to_east',
+       'product_scope':'temperature_only' if temperature_only else 'temperature_and_precipitation',
        'requested_max_lead':max_lead,'source_max_lead':times[-1],'last_rendered_lead':selected[-1],
        'source_schedule_hours':times,'rendered_leads':selected,'native_intervals_read':len(intervals),
        'intervals':intervals,'boundary_sha256':hashlib.sha256(raw_boundary).hexdigest(),
@@ -154,4 +172,5 @@ def acquire(out,boundary,model='aifs',max_lead=360):
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--out',type=Path,required=True);p.add_argument('--boundary',type=Path,required=True)
     p.add_argument('--max-lead',type=int,default=360);p.add_argument('--model',choices=['aifs','arpege','jma'],default='aifs')
-    a=p.parse_args();acquire(a.out,a.boundary,a.model,a.max_lead)
+    p.add_argument('--temperature-only',action='store_true');p.add_argument('--retain-arrays',action='store_true')
+    a=p.parse_args();acquire(a.out,a.boundary,a.model,a.max_lead,a.temperature_only,a.retain_arrays)
