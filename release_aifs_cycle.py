@@ -42,7 +42,17 @@ def read_file(path, limit):
     require(len(b)<=limit,'input too large')
     return b
 
-def plan(archive, approval, evidence):
+PROTECTED_ASSET_SHA='03a49fa6b99e9f113538e09af3200a9388154653a20bb378d8fed90e84d4cede'
+PROTECTED_POLYGONS_SHA='44f3dc95a51a31cf49b1f25d8cf14a53786d9190e3dded7ab7c131bc8c7eb030'
+
+def protected_boundary(raw):
+    doc=json.loads(raw)
+    require(doc.get('source_sha256')==PROTECTED_ASSET_SHA,'unexpected protected asset')
+    canonical=json.dumps(doc['polygons'],ensure_ascii=False,separators=(',',':')).encode()
+    require(sha(canonical)==PROTECTED_POLYGONS_SHA,'protected Iran polygons changed')
+
+
+def plan(archive, approval, evidence, require_protected=False):
     require(isinstance(approval,dict) and all(approval.get(k) is True for k in FLAGS),'independent approval required')
     require(ishash(approval.get('evidence_sha256')) and sha(evidence)==approval['evidence_sha256'],'independent evidence mismatch')
     rows=approval.get('frames')
@@ -52,7 +62,13 @@ def plan(archive, approval, evidence):
         names=outer.namelist()
         require(len(names)==len(set(names)) and len(names)<=16,'invalid outer archive')
         paths=[]
-        boundary=bounded(outer,'boundary-audit/iran_boundary_10m.json',1048576)
+        protected='boundary-audit/iran_boundary_site.json'
+        if protected in names:
+            boundary=bounded(outer,protected,1048576)
+            protected_boundary(boundary)
+        else:
+            require(not require_protected,'publication requires unchanged protected Iran boundary')
+            boundary=bounded(outer,'boundary-audit/iran_boundary_10m.json',1048576)
         for h in LEADS:
             raw=bounded(outer,f'cycle/f{h:03}.zip',24*1048576)
             path=Path(td)/f'f{h:03}.zip'
@@ -134,7 +150,7 @@ def main():
     p.add_argument('--publish',action='store_true')
     a=p.parse_args()
     approval=json.loads(read_file(a.approval,262144))
-    run,files=plan(a.artifact,approval,read_file(a.review_evidence,16*1048576))
+    run,files=plan(a.artifact,approval,read_file(a.review_evidence,16*1048576),require_protected=a.publish)
     result=send(run,files,os.environ.get('MX_KEY')) if a.publish else {
         'dry_run':True,'run':run,'model':'aifsw','frames':[n for n,_ in files],
         'bytes':sum(len(b) for _,b in files)}
