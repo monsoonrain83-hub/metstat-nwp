@@ -1,0 +1,38 @@
+name: JMA ARPEGE AIGFS independent source generation
+on:
+  push:
+    branches: [stage/phase27-global-new-models]
+    paths: [.github/workflows/new-model-products.yml, new_model_products.py]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: new-model-products
+  cancel-in-progress: false
+jobs:
+  generate:
+    if: github.ref == 'refs/heads/stage/phase27-global-new-models'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        model: [jma, arpege, aigfs]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt eccodes
+      - if: matrix.model != 'aigfs'
+        run: python site_iran_boundary.py --out protected/iran.json
+      - run: python new_model_products.py --model "${{ matrix.model }}" --out result --boundary protected/iran.json --leads 6 12 18 24
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: new-model-${{ matrix.model }}
+          path: result/
+          retention-days: 3
