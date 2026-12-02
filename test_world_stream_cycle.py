@@ -1,6 +1,6 @@
 import unittest
 import numpy as np
-from world_stream_cycle import Windows
+from world_stream_cycle import Windows, select_leads
 
 class StreamTests(unittest.TestCase):
     def test_mixed_native_steps_and_windows(self):
@@ -25,3 +25,9 @@ class StreamTests(unittest.TestCase):
         self.assertLessEqual(len(w.items),20)
         v[:]=7
         np.testing.assert_allclose(w.get(354,360),.1)
+
+    def test_independent_temperature_schedule(self):
+        self.assertEqual(select_leads(list(range(25)),24,True),[0,6,12,18,24])
+        self.assertEqual(select_leads([0,3,6,12,18,24],24),[0,3,6,12,18,24])
+        with self.assertRaises(ValueError):select_leads([0,6,18,24],24,True)
+        with self.assertRaises(ValueError):select_leads([6,12,18,24],24,True)
