@@ -4,9 +4,9 @@
   "source_domain": "ukmo_global_deterministic_10km",
   "source": "Open-Meteo data_spatial / model owner",
   "license": "CC BY 4.0; attribution Open-Meteo and originating NWP center",
-  "generated_at_utc": "2026-12-01T04:44:51Z",
-  "init_utc": "2026-11-30T18:00:00Z",
-  "valid_utc": "2026-12-01T18:00:00Z",
+  "generated_at_utc": "2026-12-02T05:49:57Z",
+  "init_utc": "2026-12-01T18:00:00Z",
+  "valid_utc": "2026-12-02T18:00:00Z",
   "projection": "EPSG:4326 equirectangular",
   "bbox_wgs84": [
     -180.0,
@@ -21,10 +21,10 @@
       "file": "ukmo/t2m.webp",
       "variable": "temperature_2m",
       "units": "°C",
-      "sha256": "05d05ac5354ea194726224f184bfce9353b8e614e2929d8fb988202d8e239a5a",
+      "sha256": "06cec15a95da3d745c1504604aff314bf85061bc8e25c91ff43ce81886a3b2c5",
       "logical_model": "ukmo",
-      "init_utc": "2026-11-30T18:00:00Z",
-      "valid_utc": "2026-12-01T18:00:00Z",
+      "init_utc": "2026-12-01T18:00:00Z",
+      "valid_utc": "2026-12-02T18:00:00Z",
       "lead_hours": 24,
       "source_grid_bbox_centers_wgs84": [
         -180,
@@ -50,17 +50,17 @@
       "width": 2560,
       "height": 1920,
       "finite_fraction": 1.0,
-      "min": -50.7,
-      "max": 39.65
+      "min": -52.0,
+      "max": 38.9
     },
     "z500": {
       "file": "ukmo/z500.webp",
       "variable": "geopotential_height_500hPa",
       "units": "dam",
-      "sha256": "7f218b231da075f58cc662514805da4334bcd64cf8f70bc5d6ad3bfc93e47f4d",
+      "sha256": "818a47c202682da4472aa37f095d72e96a99c0652a7ecee874107305e1287f9f",
       "logical_model": "ukmo",
-      "init_utc": "2026-11-30T18:00:00Z",
-      "valid_utc": "2026-12-01T18:00:00Z",
+      "init_utc": "2026-12-01T18:00:00Z",
+      "valid_utc": "2026-12-02T18:00:00Z",
       "lead_hours": 24,
       "source_grid_bbox_centers_wgs84": [
         -180,
@@ -86,17 +86,17 @@
       "width": 2560,
       "height": 1920,
       "finite_fraction": 1.0,
-      "min": 490.2,
-      "max": 595.9
+      "min": 487.7,
+      "max": 594.5
     },
     "mslp": {
       "file": "ukmo/mslp.webp",
       "variable": "pressure_msl",
       "units": "hPa",
-      "sha256": "9cc19acb4c62b01a10dfa7da94c96451f2b07d92dbbb2636918498152429ae26",
+      "sha256": "ab327e004aaa5e22bc6474387a993722e9d3fdafbe5cbbac5cb0dc24ba2a3ad9",
       "logical_model": "ukmo",
-      "init_utc": "2026-11-30T18:00:00Z",
-      "valid_utc": "2026-12-01T18:00:00Z",
+      "init_utc": "2026-12-01T18:00:00Z",
+      "valid_utc": "2026-12-02T18:00:00Z",
       "lead_hours": 24,
       "source_grid_bbox_centers_wgs84": [
         -180,
@@ -122,8 +122,8 @@
       "width": 2560,
       "height": 1920,
       "finite_fraction": 1.0,
-      "min": 954.8,
-      "max": 1038.6
+      "min": 948.2,
+      "max": 1038.2
     }
   },
   "full_globe": true,
