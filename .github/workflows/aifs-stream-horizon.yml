@@ -1,0 +1,41 @@
+name: AIFS streaming global forecast horizon
+on:
+  push:
+    branches: [stage/phase27-global-new-models]
+    paths: [.github/workflows/aifs-stream-horizon.yml]
+  workflow_dispatch:
+    inputs:
+      max_lead:
+        description: Maximum forecast hour (360 for full AIFS horizon)
+        type: number
+        default: 360
+permissions:
+  contents: read
+concurrency:
+  group: aifs-stream-horizon
+  cancel-in-progress: false
+jobs:
+  generate:
+    if: github.ref == 'refs/heads/stage/phase27-global-new-models'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: python -m unittest -v test_world_stream_cycle test_world_iran_adapter
+      - run: python site_iran_boundary.py --out protected/iran.json
+      - name: Render actual full-globe forecast, one native read per valid time
+        env:
+          MAX_LEAD: ${{ github.event_name == 'workflow_dispatch' && inputs.max_lead || 48 }}
+        run: python world_stream_cycle.py --out stream --boundary protected/iran.json --max-lead "$MAX_LEAD"
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: aifs-stream-horizon
+          path: stream/
+          retention-days: 3
