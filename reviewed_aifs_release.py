@@ -137,7 +137,22 @@ def publish(root,approval,evidence,session,key):
     r=session.post(URL,params={'a':'worldrelease'},headers={'X-Upload-Key':key},
         data={'model':'aifsw','run':rid,'review':raw.decode(),'oidc':token},
         files=[('png[]',(n,b,'image/webp')) for n,b in files],timeout=(10,110),allow_redirects=False)
-    require(r.status_code==200,'host release HTTP '+str(r.status_code))
+    if r.status_code!=200:
+        # Never print an arbitrary body, credentials, token, or PHP traceback.
+        allowed={'release not approved','missing existing catalog','model namespace conflict','older run',
+                 'release palette mismatch','release palette changed','release immutable frame conflict',
+                 'unsafe path','release model or run','release disk','release rejected'}
+        codes={'issuer_unavailable','issuer_response','issuer_keys','signature_rejected','token_header','token_encoding',
+               'workflow_identity','event_rejected','token_time','review_fingerprint','review_identity','review_coverage',
+               'review_flags','review_format','unknown'}
+        try:
+            data=r.json() if len(r.content)<=16384 else {}
+            msg=data.get('error');reason=data.get('reason')
+        except (ValueError,AttributeError):
+            msg=reason=None
+        raise ValueError('host release HTTP '+str(r.status_code)+
+                         (': '+msg if isinstance(msg,str) and msg in allowed else '')+
+                         (' ['+reason+']' if isinstance(reason,str) and reason in codes else ''))
     v=r.json()
     require(v.get('ok') is True and v.get('model')=='aifsw' and v.get('run')==rid and v.get('accepted')==9 and v.get('done')>=9,'release acknowledgement')
     # Independently check the public catalog; no raw response or token logged.
