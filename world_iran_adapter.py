@@ -40,6 +40,32 @@ def polygon_mask(lon, lat, polygons):
     return mask.reshape(lon.shape)
 
 
+def sample_coastal_cell_adjustments(samples, local_mask, lon, lat, dx, dy,
+                                    region_lon, region_lat, adjustment, support):
+    """Recover a missing center only from valid Iran DEM points in its cell.
+
+    This is native-grid aggregation of already computed legacy adjustments,
+    not DEM filling, nearest-neighbor extrapolation or a change of coefficients.
+    All other center samples remain byte-for-byte unchanged.
+    """
+    samples=samples.copy()
+    diagnostics=[]
+    for j,i in zip(*np.nonzero(local_mask & ~np.isfinite(samples))):
+        x,y=float(lon[j,i]),float(lat[j,i])
+        footprint=((region_lon>=x-dx/2)&(region_lon<x+dx/2)&
+                   (region_lat>=y-dy/2)&(region_lat<y+dy/2))
+        good=footprint & support & np.isfinite(adjustment)
+        if not good.any():continue
+        weights=np.cos(np.deg2rad(region_lat[good].astype(np.float64)))
+        value=float(np.average(adjustment[good].astype(np.float64),weights=weights))
+        samples[j,i]=value
+        diagnostics.append({'lon':x,'lat':y,'support_pixels':int(good.sum()),
+                            'footprint_pixels':int(footprint.sum()),
+                            'support_fraction':float(good.sum()/footprint.sum()),
+                            'adjustment':value})
+    return samples,diagnostics
+
+
 def correct_iran(identity, variable, native, orography, polygons, region=None, allow_partial=False):
     import nwp_maps as N
     if variable not in VARIABLES:
@@ -100,6 +126,8 @@ def correct_iran(identity, variable, native, orography, polygons, region=None, a
     weights = map_coordinates(finite.astype(np.float32),coords,order=1,mode='constant',cval=0,prefilter=False)
     samples = map_coordinates(np.where(finite,adjustment,0),coords,order=1,mode='constant',cval=0,prefilter=False)
     samples = np.divide(samples,weights,out=np.full_like(samples,np.nan),where=weights>1e-6)
+    samples,coastal_qa=sample_coastal_cell_adjustments(
+        samples,local_mask,LON,LAT,dx,dy,R.lon,R.lat,adjustment,iran_support)
     mask = np.zeros(identity.shape,bool)
     mask[np.ix_(ys,xs)] = local_mask
     values = np.full(identity.shape,np.nan,np.float32)
@@ -131,6 +159,8 @@ def correct_iran(identity, variable, native, orography, polygons, region=None, a
     weights_area = np.cos(np.deg2rad(la+np.nonzero(mask)[0]*dy))[good]
     qa = {'correction_scope':'iran_only','outside_iran_unchanged':bool(np.array_equal(world[~mask],native[~mask],equal_nan=True)),
           'native_iran_cells':int(mask.sum()),'dem_supported_pixels':int(iran_support.sum()),'legacy_dem_support_pixels':int(support.sum()),'legacy_dem_mask_preserved':True,
+          'coastal_cell_aggregation_count':len(coastal_qa),
+          'coastal_cell_aggregation':coastal_qa,
           'unsupported_iran_cells':int(missing.sum()),'unsupported_cells_sample':unsupported[:200],
           'unsupported_cells_truncated':len(unsupported)>200,'complete_iran_correction':not bool(missing.any()),
           'native_iran_coverage_fraction':float(good.sum()/max(1,np.isfinite(a).sum())),

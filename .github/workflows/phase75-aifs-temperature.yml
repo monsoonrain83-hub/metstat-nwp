@@ -1,8 +1,5 @@
 name: Phase 75 AIFS T2m legacy comparison
 on:
-  push:
-    branches: [stage/phase27-global-new-models]
-    paths: [.github/workflows/phase75-aifs-temperature.yml, world_iran_adapter.py, test_world_iran_adapter.py]
   workflow_dispatch:
 permissions:
   contents: read

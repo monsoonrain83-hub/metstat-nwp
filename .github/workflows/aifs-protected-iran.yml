@@ -2,7 +2,7 @@ name: AIFS exact protected Iran geometry and official source
 on:
   push:
     branches: [stage/phase27-global-new-models]
-    paths: [.github/workflows/aifs-protected-iran.yml]
+    paths: [.github/workflows/aifs-protected-iran.yml, world_iran_adapter.py, site_iran_boundary.py, test_world_iran_adapter.py]
   workflow_dispatch:
 permissions:
   contents: read
@@ -22,6 +22,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install -r requirements.txt eccodes ecmwf-opendata
+      - run: python -m unittest -v test_world_iran_adapter test_phase49
       - run: python site_iran_boundary.py --out boundary-audit/iran_boundary_site.json
       - run: python stage_world_cycle.py --boundary boundary-audit/iran_boundary_site.json --out cycle --leads 6 12 18 24
       - name: Compare exact same run with ECMWF
