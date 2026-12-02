@@ -29,6 +29,7 @@ def main():
                 coord=np.asarray(target[:],float).ravel().tolist()
                 units=getattr(target,'units','')
                 calendar=getattr(target,'calendar','standard')
+            print(json.dumps({'target_units':units,'target_values':coord,'calendar':calendar,'file':name}),flush=True)
             data,lon,lat,offs,field_units=L.read_nc(p,var,year,month)
             assert len(offs)==data.shape[0] and offs==sorted(set(offs)) and all(0<=v<=12 for v in offs)
             assert np.isfinite(data).mean()>=.5

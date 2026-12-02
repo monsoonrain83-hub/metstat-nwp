@@ -60,14 +60,15 @@ def decode_target_months(values, units, calendar, year, month):
         raise ValueError('invalid NMME target coordinate')
     units = str(units or '').strip().lower()
     if ' since ' in units:
-        m = re.fullmatch(r'months? since (\\d{4})-(\\d{2})-(\\d{2})(?:[ T]00:00:00(?:\\.0+)?(?: ?(?:utc|z))?)?',units)
-        if m:
-            y0,m0,d0=map(int,m.groups())
-            datetime(y0,m0,d0)
-            if d0 != 1: raise ValueError('month origin must be first day')
-            # The target is an absolute month coordinate; a fractional
-            # midpoint belongs to the corresponding calendar month.
-            offs=[(y0-year)*12+m0-month+math.floor(x+1e-8) for x in t]
+        if units.startswith(('month since ','months since ')):
+            # CPC's absolute month coordinate uses calendar-month numbering
+            # even when its calendar attribute is absent or Gregorian.
+            # Decode only the origin via cftime, not the full target axis.
+            origin=netCDF4.num2date(0,units,calendar='360_day')
+            datetime(origin.year,origin.month,origin.day)
+            if (origin.day,origin.hour,origin.minute,origin.second,origin.microsecond)!=(1,0,0,0,0):
+                raise ValueError('month origin must be first day at midnight')
+            offs=[(origin.year-year)*12+origin.month-month+math.floor(x+1e-8) for x in t]
         else:
             dates=netCDF4.num2date(t,units,calendar=calendar or 'standard')
             offs=[(d.year-year)*12+d.month-month for d in dates]
