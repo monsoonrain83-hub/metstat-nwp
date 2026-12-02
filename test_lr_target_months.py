@@ -1,6 +1,6 @@
 import unittest
 import numpy as np
-from lr_maps import decode_target_months
+from lr_maps import decode_target_months, anomaly_file
 
 class TargetTests(unittest.TestCase):
     def test_relative(self):
@@ -13,3 +13,12 @@ class TargetTests(unittest.TestCase):
         for values,unit in [([802.5],''),([.5,.5],'months'),([900.5],'months since 1960-01-01'),([.5],'unknown'),([-1.5],'months')]:
             with self.assertRaises(ValueError):
                 decode_target_months(values,unit,'standard',2026,11)
+
+class FileSelectionTests(unittest.TestCase):
+    def test_ensemble_not_single_model_or_absolute(self):
+        names=['CanESM5.prate.202611.ENSMEAN.anom.nc','NMME.prate.202611.ENSMEAN.fcst.nc','NMME.prate.202611.ENSMEAN.anom.nc']
+        self.assertEqual(anomaly_file(names,'prate','202611','nmme','ENSMEAN'),names[-1])
+        with self.assertRaises(ValueError):
+            anomaly_file(names[:-1],'prate','202611','nmme','ENSMEAN')
+        with self.assertRaises(ValueError):
+            anomaly_file(names+['NMME.prate.202611.anom.nc'],'prate','202611','nmme','ENSMEAN')
