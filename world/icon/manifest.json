@@ -4,7 +4,7 @@
   "source_domain": "dwd_icon",
   "source": "Open-Meteo data_spatial / model owner",
   "license": "CC BY 4.0; attribution Open-Meteo and originating NWP center",
-  "generated_at_utc": "2026-12-02T05:49:55Z",
+  "generated_at_utc": "2026-12-03T10:17:46Z",
   "init_utc": "2026-11-30T12:00:00Z",
   "valid_utc": "2026-12-01T12:00:00Z",
   "projection": "EPSG:4326 equirectangular",
