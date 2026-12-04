@@ -1,119 +1,80 @@
-name: metstat-nwp
-# r115: کار بین چند job موازی تقسیم شده است (هر job یک runner جدا با ۴ هسته).
-# قبلاً هر ۸ مدل + مالتی‌مدل در یک runner و یک پروسس پایتون می‌ساختند؛ هر نقشه ≈ ۷ ثانیه و ران‌ها هیچ‌وقت کامل نمی‌شدند.
+name: ICON 12Z recovery (one model)
 on:
-  schedule:
-    - cron: "5 */6 * * *"
   workflow_dispatch: {}
+permissions:
+  contents: read
 concurrency:
-  group: nwp
+  group: icon-v1-recovery-20261204
   cancel-in-progress: false
-env:
-  NWP_UP_WORKERS: "1"      # هر job یک رشتهٔ آپلود؛ با ۱۵ job همزمان، فشار روی هاست از ۱۵ اتصال بیشتر نمی‌شود
-  NWP_UP_GAP: "0.4"
 jobs:
-  maps:
-    name: ${{ matrix.m }} ${{ matrix.s }}
+  icon:
+    if: github.ref_name == 'run/icon-v1-only-20261204'
     runs-on: ubuntu-latest
-    timeout-minutes: 358
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { m: ecmwf,  s: "0/3" }
-          - { m: ecmwf,  s: "1/3" }
-          - { m: ecmwf,  s: "2/3" }
-          - { m: ecmwf9, s: "0/1" }
-          - { m: gfs,    s: "0/2" }
-          - { m: gfs,    s: "1/2" }
-          - { m: gfs25,  s: "0/2" }
-          - { m: gfs25,  s: "1/2" }
-          - { m: icon,   s: "0/2" }
-          - { m: icon,   s: "1/2" }
-          - { m: ukmo,   s: "0/1" }
-          - { m: gem,    s: "0/1" }
+    timeout-minutes: 120
+    env:
+      NWP_UP_WORKERS: "1"
+      NWP_UP_GAP: "0.4"
+      NWP_UP_GRACE_MIN: "6"
+      NWP_FORCE: "0"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
-      - name: install
-        run: pip install -r requirements.txt
-      - name: probe
-        continue-on-error: true
-        run: python nwp_maps.py --host "${{ secrets.MX_HOST }}" --key "${{ secrets.MX_KEY }}" --probe --models ${{ matrix.m }}
-      - name: maps
-        # r190: خودترمیم — اگر پروسس بمیرد/هاست موقتاً قطع شود، بعد از ۲ دقیقه با زمان باقی‌ماندهٔ بودجه دوباره بالا می‌آید (قبلاً job تا ۶ ساعت بعد مرده می‌ماند)
+      - run: pip install -r requirements.txt
+      - name: Recover the verified ICON cycle
+        env:
+          MX_HOST: ${{ secrets.MX_HOST }}
+          MX_KEY: ${{ secrets.MX_KEY }}
         run: |
-          END=$((SECONDS+19800))   # بودجهٔ ۳۳۰ دقیقه؛ سقف job = ۳۵۸
-          rc=1
-          while :; do
-            LEFT=$(( (END-SECONDS)/60 - 14 )); [ "$LEFT" -lt 10 ] && break
-            python nwp_maps.py --host "${{ secrets.MX_HOST }}" --key "${{ secrets.MX_KEY }}" --loop --max-minutes "$LEFT" --models ${{ matrix.m }} --shard ${{ matrix.s }} --mm-ext; rc=$?
-            [ "$rc" -eq 0 ] && break
-            echo "::warning::exit $rc — restart in 120s"; sleep 120
-          done
-          exit $rc
-
-  mm:
-    # مالتی‌مدل: فقط میدان‌ها را از همهٔ مدل‌ها می‌خواند (بدون ساخت نقشهٔ تک‌مدل) و نقشهٔ ترکیبی می‌سازد؛ سه سهم موازی
-    name: multimodel ${{ matrix.s }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 358
-    strategy:
-      fail-fast: false
-      matrix:
-        s: ["0/3", "1/3", "2/3"]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-      - name: install
-        run: pip install -r requirements.txt
-      - name: multimodel
-        run: |
-          END=$((SECONDS+19800)); rc=1
-          while :; do
-            LEFT=$(( (END-SECONDS)/60 - 14 )); [ "$LEFT" -lt 10 ] && break
-            python nwp_maps.py --host "${{ secrets.MX_HOST }}" --key "${{ secrets.MX_KEY }}" --loop --max-minutes "$LEFT" --models ecmwf9,ecmwf,gfs,gfs25,icon,gem,ukmo --regions iran,fars,me --mm mmcache --mm-only --shard ${{ matrix.s }}; rc=$?
-            [ "$rc" -eq 0 ] && break
-            echo "::warning::exit $rc — restart in 120s"; sleep 120
-          done
-          exit $rc
-
-  chain:
-    # r190: زنجیرهٔ بی‌وقفه — بلافاصله پس از پایان این ران (موفق یا ناموفق) ران بعدی صف می‌شود؛ cron و watchdog فقط پشتیبان‌اند
-    needs: [maps, mm]
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      actions: write
-    steps:
-      - env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh workflow run nwp.yml --repo "$GITHUB_REPOSITORY" --ref "${{ github.ref_name }}"
-
-  tick:
-    # r190: زمان‌بند پشتیبان — cron گیت‌هاب اجراهای ساعتی را گاهی رد می‌کند (بین ۰۵:۱۷ و ۱۳:۰۶ UTC هیچ ران رصد نبود). این job هر ساعت در دقیقهٔ ۲۲ و ۵۲ در صورت نبودن ران رصدِ ≤۳۵ دقیقه‌ای، obs-ingest را راه می‌اندازد
-    runs-on: ubuntu-latest
-    timeout-minutes: 358
-    permissions:
-      actions: write
-    steps:
-      - env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          END=$((SECONDS+20400)); last=""
-          while [ $SECONDS -lt $END ]; do
-            m=$(date -u +%M); k=$(date -u +%Y%m%d%H%M)
-            if { [ "$m" = "22" ] || [ "$m" = "52" ]; } && [ "$k" != "$last" ]; then
-              last=$k
-              recent=$(gh run list --repo "$GITHUB_REPOSITORY" -w obs-ingest.yml -L 5 --json createdAt -q '[.[]|select((now - (.createdAt|fromdateiso8601)) < 2100)]|length' || echo 0)
-              [ "$recent" = "0" ] && gh workflow run obs-ingest.yml --repo "$GITHUB_REPOSITORY" --ref main && echo "dispatched obs-ingest $k"
-            fi
-            sleep 20
-          done
+          python - <<'PY'
+          import os, sys, io, json
+          from urllib.request import urlopen
+          from datetime import datetime, timezone, timedelta
+          from pathlib import PurePosixPath
+          import nwp_maps as n
+          host = os.environ.pop("MX_HOST").rstrip("/")
+          key = os.environ.pop("MX_KEY")
+          assert host == "https://wtafkik.ir/online" and key, "Unexpected deployment destination or missing secret"
+          with urlopen(host+"/data/manifest.json?icon_recovery=2026120412",timeout=15) as f:
+              m=json.load(f)
+          expected="2026120412"
+          assert m["models"]["icon"]["run"] in ("2026120406",expected), "Unexpected ICON catalog cycle"
+          source=n.DwdV1Source("dwd_icon",None)
+          run,=source.runs()
+          assert run["reference_time"]=="2026-12-04T12:00:00Z" and run["completed"], "Verified global source is no longer selected"
+          hi=n.DwdV1Source("dwd_icon_eu",None)
+          hrun,=hi.runs()
+          assert hrun["reference_time"]==run["reference_time"] and hrun["completed"], "ICON-EU blend is not ready"
+          pick=n.Engine.pick_dom
+          def select(self, name):
+              assert name=="icon"
+              src,runmeta=pick(self,name)
+              if not isinstance(src,n.DwdV1Source) or [r["reference_time"] for r in runmeta]!=[run["reference_time"]]:
+                  raise RuntimeError("Refusing to publish a different ICON run")
+              return src,runmeta
+          n.Engine.pick_dom=select
+          put=n.Uploader.put
+          used=0
+          def bounded(self, model, cycle, fname, data, meta):
+              global used
+              if model!="icon" or cycle!=expected:
+                  raise SystemExit("Refusing a different model or cycle")
+              used+=len(data)
+              if used>550*1024**2:
+                  raise SystemExit("Stopped at the 550 MiB upload ceiling")
+              return put(self, model, cycle, fname, data, meta)
+          n.Uploader.put=bounded
+          sys.modules["__main__"]=n
+          sys.argv=["nwp_maps.py","--host",host,"--key",key,"--models","icon","--mm-ext","--max-minutes","100"]
+          n.main()
+          if used==0 and m["models"]["icon"]["run"]!=expected:
+              raise SystemExit("No new ICON output was sent")
+          with urlopen(host+"/data/manifest.json?icon_recovery_check=2026120412",timeout=20) as f:
+              after=json.load(f)
+          assert after["models"]["icon"]["run"]==expected
+          rows=[r for r in after["items"] if r["m"]=="icon" and r["p"]=="pacc" and r["r"]=="me"]
+          assert rows,"No ICON accumulated rain in the updated catalog"
+          print("ICON visible:",len(rows),"Middle-East accumulated rain rows; final hours",max(r["s"] for r in rows))
+          PY
