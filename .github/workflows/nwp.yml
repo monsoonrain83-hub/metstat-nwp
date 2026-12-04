@@ -1,6 +1,9 @@
 name: ICON 12Z recovery (one model)
 on:
   workflow_dispatch: {}
+  push:
+    branches: [run/icon-v1-only-20261204]
+    paths: [.github/workflows/nwp.yml]
 permissions:
   contents: read
 concurrency:
