@@ -635,6 +635,92 @@ class DwdIconSource(OfficialBase):
             out.setdefault('wind_speed_10m', np.hypot(u, v).astype(np.float32)); out.setdefault('wind_direction_10m', ((270 - np.degrees(np.arctan2(v, u))) % 360).astype(np.float32))
         s._note_fail(bool(out)); return s._fallback(run, vt, names, out)
 
+
+class DwdV1Source(DwdIconSource):
+    """DWD v1 native forecast and terrain; preserve the existing regional grids and rules."""
+    BASE = 'https://opendata.dwd.de/weather/nwp/v1/m/'
+    grids = {}
+    grid_lock = threading.RLock()
+    def _files(s, V, run=None, lvl=None):
+        slug = 'icon-eu' if s.dom == 'dwd_icon_eu' else 'icon'
+        lev = f'/lvt1/100/lv1/{lvl*100}' if lvl is not None else ''
+        stamp = run.strftime('%Y-%m-%dT%H%%3A%M') if run is not None else None
+        return f'{s.BASE}{slug}/p/{V}{lev}/r/' + (f'{stamp}/s/' if stamp else '')
+    def runs(s):
+        best = []
+        for name in http_list(s._files('TOT_PREC')):
+            mt = re.fullmatch(r'(\d{4}-\d\d-\d\dT(?:00|06|12|18))(?::|%3[Aa])00/', name)
+            if mt:
+                best.append(datetime.strptime(mt[1], '%Y-%m-%dT%H').replace(tzinfo=UTC))
+        for run in sorted(set(best), reverse=True)[:2]:
+            st = sorted({int(mt[1]) for f in http_list(s._files('TOT_PREC', run))
+                         if (mt := re.fullmatch(r'PT(\d{3})H00M\.grib2', f))})
+            if not st or st[0] != 0: continue
+            hz = 120 if s.dom == 'dwd_icon_eu' or run.hour in (6,18) else 180
+            st = [k for k in st if k <= hz]
+            s._steps = {k: 1 for k in st}; s._run = run
+            return [dict(reference_time=run.strftime('%Y-%m-%dT%H:%M:%SZ'),
+                         valid_times=[(run + timedelta(hours=k)).strftime('%Y-%m-%dT%H:%M') for k in st],
+                         completed=st[-1] == hz)]
+        return []
+    def _url(s, run, step, d, V, lvl=None):
+        return s._files(V,run,lvl) + f'PT{step:03}H00M.grib2'
+    def tpath(s, run, vt):
+        return s._url(run,int((vt-run).total_seconds()/3600),'','TOT_PREC')
+    def _raw(s, run, step, V, lvl=None):
+        raw = http_bytes(s._url(run,step,'',V,lvl),tries=1)
+        if not raw: return None
+        if raw[:4] != b'GRIB' or raw[-4:] != b'7777' or int.from_bytes(raw[8:16],'big') != len(raw):
+            raise ValueError('invalid DWD v1 GRIB envelope')
+        ec = _ec(); g = ec.codes_new_from_message(raw)
+        try:
+            k = lambda name: ec.codes_get(g,name)
+            if (k('dataDate') != int(run.strftime('%Y%m%d')) or k('dataTime') != run.hour*100
+                or int(str(k('endStep')).removesuffix('m')) != step or k('gridType') != 'unstructured_grid'
+                or k('numberOfMissing') != 0 or lvl is not None and (k('typeOfLevel') != 'isobaricInhPa' or k('level') != lvl)):
+                raise ValueError('invalid DWD v1 GRIB identity')
+            v=np.asarray(ec.codes_get_values(g),np.float32)
+            if not v.size or not np.isfinite(v).all(): raise ValueError('invalid DWD v1 values')
+            return v,k('uuidOfHGrid')
+        finally: ec.codes_release(g)
+    def _field(s, run, step, d, V, lvl=None):
+        from scipy.spatial import cKDTree
+        data=s._raw(run,step,V,lvl)
+        if data is None:return None
+        v,grid=data
+        key=(s.dom,grid,s.i0,s.i1,s.j0,s.j1)
+        with s.grid_lock:
+            index=s.grids.get(key)
+            if index is None:
+                a,b=s._raw(run,0,'CLAT'),s._raw(run,0,'CLON')
+                if a is None or b is None:return None
+                la,h=a;lo,h2=b
+                if not h==h2==grid or not la.size==lo.size==v.size:raise ValueError('DWD v1 mesh mismatch')
+                if abs(la).max()>90.001 or abs(lo).max()>360.001:raise ValueError('invalid DWD coordinates')
+                lo=(lo+180)%360-180
+                yt=s.la0+np.arange(s.j0,s.j1)*s.dy;xt=s.lo0+np.arange(s.i0,s.i1)*s.dx
+                if not len(yt) or not len(xt):return None
+                m=(la>yt.min()-2)&(la<yt.max()+2)&(lo>xt.min()-2)&(lo<xt.max()+2)
+                if m.sum()<3:return None
+                def xyz(a,b):
+                    a,b=np.deg2rad(a),np.deg2rad(b)
+                    return np.stack((np.cos(a)*np.cos(b),np.cos(a)*np.sin(b),np.sin(a)),-1)
+                X,Y=np.meshgrid(xt,yt)
+                dist,ii=cKDTree(xyz(la[m],lo[m])).query(xyz(Y,X),k=3)
+                w=1/np.maximum(dist,1e-9);w/=w.sum(-1,keepdims=True)
+                index=s.grids[key]=(np.flatnonzero(m)[ii],w.astype(np.float32),dist[:,:,0]<.0035)
+        ii,w,support=index
+        out=(v[ii]*w).sum(-1).astype(np.float32)
+        return np.where(support,out,np.nan).astype(np.float32)
+    def hsurf(s):
+        if s._hsurf is not None:return s._hsurf
+        run=getattr(s,'_run',None)
+        if run is None:return None
+        a=s._field(run,0,'','HSURF')
+        if a is None:return None
+        s._hsurf=np.where(a < -100,0,a).astype(np.float32)
+        return s._hsurf
+
 class MscGemSource(OfficialBase):
     """GEM GDPS (MSC Datamart: dd.weather.gc.ca/{تاریخ}/WXO-DD/model_gdps/15km/{HH}/{hhh}/…) شبکهٔ منظم ۰٫۱۵°."""
     ROOT = 'https://dd.weather.gc.ca/'
@@ -740,7 +826,7 @@ class MscGemSource(OfficialBase):
             u, v = out['wind_u_component_10m'], out['wind_v_component_10m']
             out.setdefault('wind_speed_10m', np.hypot(u, v).astype(np.float32)); out.setdefault('wind_direction_10m', ((270 - np.degrees(np.arctan2(v, u))) % 360).astype(np.float32))
         s._note_fail(bool(out)); return s._fallback(run, vt, names, out)
-OFFICIAL_SRC = {'dwd_icon': DwdIconSource, 'cmc_gem_gdps_15km': MscGemSource}
+OFFICIAL_SRC = {'dwd_icon': DwdV1Source, 'cmc_gem_gdps_15km': MscGemSource}
 
 class MockSource(S3Source):
     """دادهٔ ساختگی برای آزمون محلی (بدون اینترنت)."""
@@ -1379,7 +1465,13 @@ class Engine:
         st = s.state.get(mkey)
         if not st or st.run != run:
             srcs = {'main': S}
-            if M.get('hires'): srcs['hires'] = s.src(M['hires'])
+            if M.get('hires'):
+                srcs['hires'] = s.src(M['hires'])
+                if mkey == 'icon' and isinstance(S,DwdV1Source):
+                    high = DwdV1Source('dwd_icon_eu',s.fs)
+                    rhi = high.runs()
+                    if rhi and rhi[0]['reference_time'][:13] == meta['reference_time'][:13]:
+                        srcs['hires'] = high
             if M.get('upper'): srcs['upper'] = s.src(M['upper'])
             st = s.state[mkey] = RunState(mkey, run, srcs)
             r = {} if s.sink_only else s.up.call('begin', js={'model': mkey, 'run': rid, 'name': M['name'], 'label': M['label'],
