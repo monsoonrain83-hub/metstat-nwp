@@ -1,7 +1,7 @@
 {
- "time": "2026-12-05T10:52Z",
+ "time": "2026-12-05T11:52Z",
  "states": {
-  "Iran": 96,
+  "Iran": 94,
   "Iraq": -1,
   "Turkey": 82,
   "Azerbaijan": 0,
@@ -18,14 +18,14 @@
   "Qatar": 0,
   "Kuwait": 0,
   "Bahrain": 0,
-  "Kazakhstan": 7,
+  "Kazakhstan": 6,
   "Syria": 0,
   "Jordan": 0,
   "Yemen": 0
  },
- "metar": 273,
- "synop": 221,
- "synop_unmatched": 5899,
+ "metar": 271,
+ "synop": 218,
+ "synop_unmatched": 5898,
  "unmatched_wmo": {
   "17015": 51,
   "17044": 17,
@@ -96,7 +96,7 @@
   "41008": 301,
   "41010": 301,
   "41033": 50,
-  "41056": 299,
+  "41056": 298,
   "41120": 100,
   "41245": 1,
   "41246": 44,
