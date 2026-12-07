@@ -76,35 +76,71 @@ def fetch_metadata(model):
     return json.loads(bytes_http(OPEN_METEO+WORLD[model][0]+'/latest.json',limit=524288)[0])
 
 
-def noaa_interval_range(index, run, end):
+def noaa_intervals(index, run, end):
     rows = index.splitlines()
     pattern = f':d={run:%Y%m%d%H}:APCP:surface:{end-6}-{end} hour acc fcst:'
     selected = [i for i, record in enumerate(rows) if pattern in record]
-    if len(selected) != 1 or selected[0]+1 == len(rows):
+    if len(selected) != 1 and not (end == 6 and len(selected) == 2):
         raise ValueError('NOAA interval offset is absent or ambiguous')
-    i = selected[0]
-    start, nxt = (int(rows[j].split(':')[1]) for j in (i,i+1))
-    if not 0 <= start < nxt or nxt-start > 4_000_000:
-        raise ValueError('NOAA record offset invalid')
-    return start,nxt-1
+    result=[]
+    for i in selected:
+        start=int(rows[i].split(':')[1])
+        nxt=int(rows[i+1].split(':')[1]) if i+1 < len(rows) else None
+        if start < 0 or (nxt is not None and not 0 < nxt-start <= 4_000_000):
+            raise ValueError('NOAA record offset invalid')
+        result.append((start, None if nxt is None else nxt-1))
+    return result
+
+
+def noaa_interval_range(index, run, end):
+    ranges=noaa_intervals(index,run,end)
+    if len(ranges)!=1 or ranges[0][1] is None:
+        raise ValueError('single explicit NOAA GRIB range required')
+    return ranges[0]
+
+
+def noaa_fetch_interval(run, end):
+    """Provide one source-native record, not a synthetic zero or old-cycle fill."""
+    if type(end) is not int or end < 6 or end > 384 or end%6:
+        raise ValueError('unsupported NOAA interval')
+    url=(f'{NOAA}aigfs.{run:%Y%m%d}/{run:%H}/model/atmos/grib2/'
+         f'aigfs.t{run:%H}z.sfc.f{end:03d}.grib2')
+    index=bytes_http(url+'.idx',limit=524288)[0].decode('ascii')
+
+    def request_range(start, last):
+        size=last-start+1
+        data,headers=bytes_http(url,limit=size,headers={'Range':f'bytes={start}-{last}'},status=206)
+        content_range=next((v for k,v in headers.items() if k.lower()=='content-range'),'')
+        if len(data)!=size or not re.fullmatch(rf'bytes {start}-{last}/\d+',content_range):
+            raise ValueError('NOAA returned a nonmatching range')
+        return data
+
+    records=[]
+    for start,last in noaa_intervals(index,run,end):
+        if last is None:
+            prefix=request_range(start,start+15)
+            size=int.from_bytes(prefix[8:16],'big')
+            if prefix[:4]!=b'GRIB' or not 20 <= size <= 4_000_000:
+                raise ValueError('NOAA terminal GRIB header invalid')
+            last=start+size-1
+        data=request_range(start,last)
+        if (data[:4]!=b'GRIB' or data[-4:]!=b'7777'
+                or int.from_bytes(data[8:16],'big')!=len(data)):
+            raise ValueError('NOAA GRIB payload invalid')
+        records.append(data)
+    if any(record != records[0] for record in records[1:]):
+        raise ValueError('duplicate NOAA +6 precipitation records disagree')
+    return records[0],url+'.idx'
 
 
 def producer_inventory(model, run, end):
     if model == 'aigfsw':
-        template=(f'{NOAA}aigfs.{run:%Y%m%d}/{run:%H}/model/atmos/grib2/'
-                  f'aigfs.t{run:%H}z.sfc.f{end:03d}.grib2')
-        index=bytes_http(template+'.idx',limit=524288)[0].decode('ascii')
-        start,last=noaa_interval_range(index,run,end)
-        data,headers=bytes_http(template,limit=last-start+1,
-                                headers={'Range':f'bytes={start}-{last}'},status=206)
-        content_range=next((v for k,v in headers.items() if k.lower()=='content-range'),'')
-        if not re.fullmatch(rf'bytes {start}-{last}/\d+',content_range):
-            raise ValueError('NOAA returned a nonmatching range')
-        if (len(data)!=last-start+1 or data[:4]!=b'GRIB' or data[-4:]!=b'7777'
-                or int.from_bytes(data[8:16],'big')!=len(data)):
-            raise ValueError('NOAA GRIB payload invalid')
-        return dict(producer='NOAA/NCEP', inventory=template+'.idx',
-                    sampled_native_interval=[end-6,end],sha256=hashlib.sha256(data).hexdigest())
+        first,first_url=noaa_fetch_interval(run,6)
+        last,last_url=noaa_fetch_interval(run,end)
+        return dict(producer='NOAA/NCEP', inventory=last_url,
+                    sampled_native_interval=[end-6,end],sha256=hashlib.sha256(last).hexdigest(),
+                    first_interval_inventory=first_url,first_interval=[0,6],
+                    first_interval_sha256=hashlib.sha256(first).hexdigest())
     if model == 'arpegew':
         stamp=run.strftime('%Y-%m-%dT%H:%M:%SZ')
         prefix=f'pnt/{stamp}/arpege/025/SP1/'
