@@ -1,0 +1,78 @@
+name: Build December seasonal staging bundle (no publish)
+on:
+  push:
+    branches: [stage/seasonal-december-20261207]
+    paths: [.github/workflows/sfc-december-stage-20261207.yml]
+permissions:
+  contents: read
+concurrency:
+  group: metstat-december-stage-20261207
+  cancel-in-progress: false
+jobs:
+  stage:
+    if: github.repository == 'monsoonrain83-hub/metstat-nwp' && github.ref == 'refs/heads/stage/seasonal-december-20261207'
+    runs-on: ubuntu-latest
+    timeout-minutes: 215
+    env:
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install the existing seasonal dependencies
+        run: |
+          python -m pip install numpy xarray netCDF4 cdsapi requests cfgrib eccodes pillow playwright
+          python -m playwright install --with-deps chromium
+      - name: Test staging guards without real writes
+        run: python -m unittest -v test_sfc_stage
+      - name: Build the authentic December C3S input only
+        env:
+          CDSAPI_URL: https://cds.climate.copernicus.eu/api
+          CDSAPI_KEY: ${{ secrets.CDSAPI_KEY }}
+        run: |
+          test -n "$CDSAPI_KEY"
+          python sfc_build.py --no-era5 --out stage-inputs
+      - name: Pin current ERA5 and validate the C3S cycle
+        run: |
+          curl --fail --silent --show-error --max-time 90 https://wtafkik.ir/online/data/sfc/era5_iran.json -o stage-inputs/era5_iran.json
+          python - <<'PY'
+          import hashlib, json
+          from sfc_stage import read_inputs
+          index, era = read_inputs('stage-inputs')
+          assert json.loads(index)['fc']['start'] == [2026, 12], 'Expected actual December 2026 C3S cycle'
+          assert hashlib.sha256(era).hexdigest() == '87a003fb44ea86a1d0d3ffe37947032754085fdaeb6efa6a1fccc00ca4c8c862', 'ERA5 changed after preflight; revalidate before proceeding'
+          print('Real December cycle; same ERA5 snapshot; SHA256', hashlib.sha256(index + era).hexdigest())
+          PY
+      - name: Build both forecast caches against pinned inputs without host credentials
+        run: python sfc_precompute.py --stage-dir stage-inputs --host "" --key "" --out stage-packs
+      - name: Preserve the checked input and numeric caches before rendering
+        uses: actions/upload-artifact@v4
+        with:
+          name: seasonal-december-inputs-and-caches
+          path: |
+            stage-inputs/sfc_idx.json
+            stage-inputs/era5_iran.json
+            stage-packs/sfc_result_prcp.json
+            stage-packs/sfc_result_tmean.json
+          if-no-files-found: error
+          retention-days: 3
+      - name: Render December gallery locally only
+        env:
+          SFC_STAGE_DIR: stage-inputs
+          SFC_PACK_DIR: stage-packs
+        run: python sfc_gallery.py
+      - name: Verify all 260 images, exact-cycle caches, and size
+        run: |
+          python sfc_stage.py --inputs stage-inputs --packs stage-packs --images gallery_out --year 2026 --month 12 > seasonal-december-proof.json
+      - name: Store the validated December gallery without publishing
+        uses: actions/upload-artifact@v4
+        with:
+          name: seasonal-december-verified-gallery
+          path: |
+            gallery_out/*.json
+            seasonal-december-proof.json
+          if-no-files-found: error
+          retention-days: 3

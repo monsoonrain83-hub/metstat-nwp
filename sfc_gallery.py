@@ -9,6 +9,7 @@ import urllib.request
 from pathlib import Path
 from datetime import datetime, timezone
 from sfc_upload import put
+from sfc_stage import read_inputs, require_offline
 from playwright.sync_api import sync_playwright
 
 SITE = os.getenv('SITE_URL', 'https://wtafkik.ir')
@@ -52,8 +53,13 @@ def main():
     if smoke and os.getenv('MX_HOST'):
         raise ValueError('Smoke tests cannot publish to the host')
     kinds = ['c', 'mean', 'skill', 'm1', 'm10'] if smoke else KINDS
-    index_data = read(BASE + 'sfc_idx.json')
-    era_data = read(BASE + 'era5_iran.json')
+    stage_dir = os.getenv('SFC_STAGE_DIR')
+    require_offline(stage_dir, os.getenv('MX_HOST'))
+    if stage_dir:
+        index_data, era_data = read_inputs(stage_dir)
+    else:
+        index_data = read(BASE + 'sfc_idx.json')
+        era_data = read(BASE + 'era5_iran.json')
     inputs = json.loads(index_data)
     source_hash = hashlib.sha256(index_data + era_data).hexdigest()
     issued = inputs['issued']
@@ -61,6 +67,8 @@ def main():
         raise ValueError('Missing SEAS forecast')
     catalog = {'version': 0 if smoke else 1, 'source_sha256': source_hash, 'built': datetime.now(timezone.utc).isoformat(), 'issued': issued, 'run': inputs['fc']['start'], 'products': {}}
     pack_dir = os.getenv('SFC_PACK_DIR')
+    if stage_dir and not pack_dir:
+        raise ValueError('Staging requires the explicitly pinned local forecast caches')
     packs = {}
     for p in ('prcp', 'tmean'):
         filename = f'sfc_result_{p}.json'
@@ -120,7 +128,8 @@ def main():
                     print(lang, par, idx + 1, 'rendered', flush=True)
             page.close()
         browser.close()
-    if hashlib.sha256(read(BASE + 'sfc_idx.json') + read(BASE + 'era5_iran.json')).hexdigest() != source_hash:
+    check_idx, check_era = read_inputs(stage_dir) if stage_dir else (read(BASE + 'sfc_idx.json'), read(BASE + 'era5_iran.json'))
+    if hashlib.sha256(check_idx + check_era).hexdigest() != source_hash:
         raise RuntimeError('Inputs changed during rendering')
     publish('gallery_preview.json' if smoke else 'gallery_latest.json',json.dumps(catalog,ensure_ascii=False).encode())
 
