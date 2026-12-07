@@ -1,0 +1,83 @@
+name: Build corrected December seasonal bundle (no publish)
+on:
+  push:
+    branches: [stage/seasonal-december-20261207]
+    paths: [.github/workflows/sfc-december-cpc-stage-20261207.yml]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: metstat-december-cpc-stage-20261207
+  cancel-in-progress: false
+jobs:
+  stage:
+    if: github.repository == 'monsoonrain83-hub/metstat-nwp' && github.ref == 'refs/heads/stage/seasonal-december-20261207'
+    runs-on: ubuntu-latest
+    timeout-minutes: 215
+    env:
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install the existing seasonal dependencies
+        run: |
+          python -m pip install numpy xarray netCDF4 cdsapi requests cfgrib eccodes pillow playwright
+          python -m playwright install --with-deps chromium
+      - name: Test staging guards without real writes
+        run: python -m unittest -v test_sfc_stage test_sfc_cpc_tele
+      - name: Read the audited December input artifact (not its old outputs)
+        uses: actions/download-artifact@v4
+        with:
+          name: seasonal-december-inputs-and-caches
+          run-id: 47745238988
+          github-token: ${{ github.token }}
+          path: previous
+      - name: Rebuild inputs using the verified NOAA CPC table
+        run: |
+          curl --fail --silent --show-error --max-time 60 https://ftp.cpc.ncep.noaa.gov/wd52dg/data/indices/tele_index.nh -o cpc-table.txt
+          python sfc_restage_cpc.py previous/stage-inputs cpc-table.txt stage-inputs
+      - name: Build both forecast caches against pinned inputs without host credentials
+        run: python sfc_precompute.py --stage-dir stage-inputs --host "" --key "" --out stage-packs
+      - name: Preserve the checked input and numeric caches before rendering
+        uses: actions/upload-artifact@v4
+        with:
+          name: seasonal-december-cpc-inputs-and-caches
+          path: |
+            stage-inputs/sfc_idx.json
+            stage-inputs/era5_iran.json
+            stage-inputs/cpc-source-proof.json
+            stage-packs/sfc_result_prcp.json
+            stage-packs/sfc_result_tmean.json
+          if-no-files-found: error
+          retention-days: 3
+      - name: Render December gallery locally only
+        env:
+          SFC_STAGE_DIR: stage-inputs
+          SFC_PACK_DIR: stage-packs
+        run: python sfc_gallery.py
+      - name: Verify all 260 images, exact-cycle caches, and size
+        run: |
+          python sfc_stage.py --inputs stage-inputs --packs stage-packs --images gallery_out --year 2026 --month 12 > seasonal-december-proof.json
+          python - <<'PY'
+          import json
+          source = json.load(open('stage-inputs/cpc-source-proof.json'))
+          maps = json.load(open('seasonal-december-proof.json'))
+          assert source['run'] == maps['run'] == [2026, 12]
+          assert source['issued'] == maps['issued']
+          assert source['source_sha256'] == maps['source_sha256']
+          assert source['monthly_values_corrected'] == 1995
+          PY
+      - name: Store the validated December gallery without publishing
+        uses: actions/upload-artifact@v4
+        with:
+          name: seasonal-december-cpc-verified-gallery
+          path: |
+            gallery_out/*.json
+            seasonal-december-proof.json
+            stage-inputs/cpc-source-proof.json
+          if-no-files-found: error
+          retention-days: 3
