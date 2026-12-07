@@ -2,7 +2,7 @@ name: metstat-rrqpe
 on:
   workflow_dispatch:
   schedule:
-    - cron: "*/10 * * * *"      # هر ۱۰ دقیقه (گیت‌هاب گاهی چند دقیقه دیرتر اجرا می‌کند)
+    - cron: "3,13,23,33,43,53 * * * *"      # هر ۱۰ دقیقه (گیت‌هاب گاهی چند دقیقه دیرتر اجرا می‌کند)
 concurrency:
   group: rrqpe
   cancel-in-progress: true
