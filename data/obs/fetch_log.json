@@ -1,7 +1,7 @@
 {
- "time": "2026-12-07T01:55Z",
+ "time": "2026-12-07T02:52Z",
  "states": {
-  "Iran": 0,
+  "Iran": 96,
   "Iraq": -1,
   "Turkey": 81,
   "Azerbaijan": 0,
@@ -13,19 +13,19 @@
   "Afghanistan": -1,
   "Pakistan": 0,
   "Saudi_Arabia": 0,
-  "Oman": 0,
+  "Oman": 36,
   "United_Arab_Emirates": 0,
   "Qatar": 0,
   "Kuwait": 0,
   "Bahrain": 0,
   "Kazakhstan": 7,
   "Syria": 0,
-  "Jordan": 0,
+  "Jordan": 1,
   "Yemen": 0
  },
- "metar": 128,
- "synop": 88,
- "synop_unmatched": 5896,
+ "metar": 200,
+ "synop": 221,
+ "synop_unmatched": 5897,
  "unmatched_wmo": {
   "17015": 51,
   "17044": 17,
@@ -45,7 +45,7 @@
   "17287": 51,
   "17345": 17,
   "17371": 17,
-  "17572": 43,
+  "17572": 44,
   "37209": 17,
   "37210": 17,
   "37524": 17,
@@ -282,6 +282,5 @@
   "41431": 17,
   "41466": 17,
   "41477": 17
- },
- "fallback_per_block": true
+ }
 }
