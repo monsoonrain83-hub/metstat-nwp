@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 import os
 import sys
 from urllib.error import HTTPError
-from urllib.parse import urlencode
+from sfc_upload import put
 from urllib.request import urlopen, Request
 
 BASE = 'https://wtafkik.ir/online/data/'
@@ -26,9 +26,9 @@ if '--publish-input' in sys.argv:
     new = json.loads(data)
     if new['fc']['start'] != target or new['fc'].get('mock') or not new['fc'].get('z'):
         raise ValueError('Actual new SEAS cycle not ready')
-    url = os.environ['MX_HOST'].rstrip('/')+'/nwp_upload.php?'+urlencode({'a':'sfput','name':'sfc_idx.json','key':os.environ['MX_KEY']})
-    with urlopen(Request(url,data=data), timeout=180) as response:
-        assert json.load(response)['ok']
+    status, receipt = put(os.environ['MX_HOST'], os.environ['MX_KEY'], 'sfc_idx.json', data)
+    if receipt != 'accepted':
+        raise RuntimeError(f'Seasonal index upload failed: {status} {receipt}')
 else:
     index_data = read('sfc/sfc_idx.json')
     inputs = json.loads(index_data)

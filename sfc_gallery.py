@@ -8,7 +8,7 @@ import os
 import urllib.request
 from pathlib import Path
 from datetime import datetime, timezone
-from urllib.parse import urlencode
+from sfc_upload import put
 from playwright.sync_api import sync_playwright
 
 SITE = os.getenv('SITE_URL', 'https://wtafkik.ir')
@@ -28,10 +28,9 @@ def publish(name, data):
         out.mkdir(exist_ok=True)
         (out / name).write_bytes(data)
         return
-    url = target.rstrip('/') + '/nwp_upload.php?' + urlencode({'a':'sfput','name':name,'key':os.environ['MX_KEY']})
-    with urllib.request.urlopen(urllib.request.Request(url, data=data), timeout=180) as response:
-        if json.load(response).get('ok') is not True:
-            raise RuntimeError('Map upload failed')
+    status, receipt = put(target, os.environ['MX_KEY'], name, data)
+    if receipt != 'accepted':
+        raise RuntimeError(f'Map upload failed: {status} {receipt}')
 
 
 def main():
