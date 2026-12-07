@@ -8,12 +8,26 @@ import os
 import urllib.request
 from pathlib import Path
 from datetime import datetime, timezone
-from urllib.parse import urlencode
+from sfc_upload import put
 from playwright.sync_api import sync_playwright
 
 SITE = os.getenv('SITE_URL', 'https://wtafkik.ir')
 BASE = SITE + '/online/data/sfc/'
 KINDS = ['c', 'mean', 'skill'] + [f'm{i}' for i in range(1, 11)]
+RENDER_FRAME = """async ([ti,kind])=>{
+    // Site's renderer reads SF.view. SF.views.auto holds the saved auto view.
+    SF.view=SF.views.auto={mode:'auto',ti,kind}; SF.cards.clear();
+    const box=document.getElementById('sfMapBox'); box.replaceChildren();
+    await sfShowMap();
+    const image=box.querySelector('.caImgWrap img');
+    if(!image) throw new Error('No rendered seasonal map');
+    return image.src;
+}"""
+
+def stage_rendered_tile(tiles, name, data, *, lang, par, month, kind):
+    if name in tiles:
+        raise ValueError(f'Duplicate rendered map: {lang} {par} month {month} {kind}')
+    tiles[name] = data
 
 
 def read(url):
@@ -28,10 +42,9 @@ def publish(name, data):
         out.mkdir(exist_ok=True)
         (out / name).write_bytes(data)
         return
-    url = target.rstrip('/') + '/nwp_upload.php?' + urlencode({'a':'sfput','name':name,'key':os.environ['MX_KEY']})
-    with urllib.request.urlopen(urllib.request.Request(url, data=data), timeout=180) as response:
-        if json.load(response).get('ok') is not True:
-            raise RuntimeError('Map upload failed')
+    status, receipt = put(target, os.environ['MX_KEY'], name, data)
+    if receipt != 'accepted':
+        raise RuntimeError(f'Map upload failed: {status} {receipt}')
 
 
 def main():
@@ -87,13 +100,10 @@ def main():
                   SF.out.auto=p; SF.cards.clear();}""",pack)
                 for idx in range(1 if smoke else 5):
                     row = page.evaluate('''i => {const t=SF.out.auto.T[i].t; return {t,label:sfMonLab(t),validUntil:new Date(sfGDate(t).getTime()+15*864e5).toISOString(),maps:{}}}''',idx)
+                    tiles = {}
                     for kind in kinds:
                         print('Rendering',lang,par,idx+1,kind,flush=True)
-                        png = page.evaluate("""async ([ti,kind])=>{
-                          SF.views.auto={mode:'auto',ti,kind}; SF.cards.clear();
-                          const box=document.getElementById('sfMapBox'); box.replaceChildren();
-                          await sfShowMap('auto'); return box.querySelector('.caImgWrap img').src;
-                        }""",[idx,kind])
+                        png = page.evaluate(RENDER_FRAME, [idx, kind])
                         if not png.startswith('data:image/png;base64,iVBOR'):
                             raise ValueError('Invalid rendered PNG')
                         raw_png = base64.b64decode(png.split(',',1)[1], validate=True)
@@ -102,8 +112,10 @@ def main():
                             raise ValueError('Unexpected map dimensions')
                         data = json.dumps({'png':png}).encode()
                         name = 'g_' + hashlib.sha256(data).hexdigest()[:32]
-                        publish(name + '.json',data)
+                        stage_rendered_tile(tiles, name, data, lang=lang, par=par, month=idx+1, kind=kind)
                         row['maps'][kind] = name
+                    for name, data in tiles.items():
+                        publish(name + '.json', data)
                     rows.append(row)
                     print(lang, par, idx + 1, 'rendered', flush=True)
             page.close()

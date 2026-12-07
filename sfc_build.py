@@ -10,6 +10,8 @@
 import argparse, base64, datetime as dt, io, json, math, os, sys, zipfile
 import numpy as np
 
+import re
+
 PSL = 'https://psl.noaa.gov/data/correlation/'
 CPC_TELE = 'https://ftp.cpc.ncep.noaa.gov/wd52dg/data/indices/tele_index.nh'
 # کلید = نام همان شاخص در اطلس سایت؛ مقدار = فهرست منبع‌ها به ترتیب اولویت ('psl' جدول سال+۱۲ ماه، 'tele' ستون جدول CPC، 'cpc12' جدول سال+۱۲ CPC)
@@ -62,21 +64,50 @@ def parse_y12(text, n):
             i = (y - G0[0]) * 12 + m
             if 0 <= i < n and abs(x) < 90 and round(x, 2) not in (-9.99, -99.9, -99.99, 99.99): out[i] = x
     return out
+TELE_COLUMNS = ('NAO', 'EA', 'WP', 'EP/NP', 'PNA', 'EA/WR', 'SCA', 'TNH', 'POL', 'PT')
+TELE_HEADER = ('yyyy', 'mm', *TELE_COLUMNS, 'Expl.', 'Var.')
+TELE_DATE = re.compile(r"\d{4} +(?:0?[1-9]|1[0-2])")
+TELE_ROW = re.compile(r"\d{4} +\d{1,2}")
+TELE_NUM = re.compile(r"-?\d+\.\d{2}")
+TELE_VAR = re.compile(r"\d{1,3}\.\d")
+
+
 def parse_tele(text, col, n):
-    """CPC tele_index.nh: «yyyy mm NAO EA WP EP/NP PNA EA/WR SCA TNH POL PT Expl.Var»"""
-    hdr = None; out = [None] * n
+    """Read CPC's fixed-width monthly values, not its variance column."""
+    at = TELE_COLUMNS.index(col)
+    out = [None] * n
+    header_seen = False
+    seen = set()
     for ln in text.splitlines():
-        p = ln.split()
-        if not p: continue
-        if hdr is None and 'NAO' in p and 'PNA' in p: hdr = [h for h in p if h not in ('yyyy', 'mm')]; continue
-        if hdr is None or len(p) < 3 or not p[0].isdigit(): continue
-        y, m = int(p[0]), int(p[1]); vals = p[2:]
-        if col not in hdr or hdr.index(col) >= len(vals): continue
-        try: x = float(vals[hdr.index(col)])
-        except ValueError: continue
-        i = (y - G0[0]) * 12 + m - 1
-        if 0 <= i < n and x > -90: out[i] = x
+        if not header_seen:
+            if tuple(ln.split()) == TELE_HEADER:
+                header_seen = True
+            continue
+        stamp = ln[:7].strip()
+        if not TELE_ROW.fullmatch(stamp):
+            continue
+        if len(ln.rstrip()) != 75 or not TELE_DATE.fullmatch(stamp) or ln[7] != ' ':
+            raise ValueError('Unexpected CPC teleconnection row width or date')
+        fields = [ln[8 + 6*k:14 + 6*k].strip() for k in range(10)]
+        var = ln[68:75].strip()
+        if not all(TELE_NUM.fullmatch(x) for x in fields) or not TELE_VAR.fullmatch(var):
+            raise ValueError('Unexpected CPC teleconnection field format')
+        if not 0 <= float(var) <= 100:
+            raise ValueError('Unexpected CPC explained variance')
+        y, m = map(int, stamp.split())
+        if (y, m) in seen:
+            raise ValueError('Duplicate CPC teleconnection date')
+        seen.add((y, m))
+        index = (y - G0[0]) * 12 + m - 1
+        if 0 <= index < n:
+            x = float(fields[at])
+            if x != -99.9:
+                out[index] = x
+    if not header_seen or not seen:
+        raise ValueError('CPC teleconnection table is missing or changed')
     return out
+
+
 def last_ok(a):
     for i in range(len(a) - 1, -1, -1):
         if a[i] is not None: return i
