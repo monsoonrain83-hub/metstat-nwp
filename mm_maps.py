@@ -36,7 +36,7 @@ def mm_extend_params(PARAMS):
 class MMCombiner:
     def __init__(s, nm, eng, d):
         s.nm, s.eng, s.dir = nm, eng, d; os.makedirs(d, exist_ok=True)
-        s.lock = threading.Lock(); s.sec_hd = {}; s.idx = {}; s.prog = {}; s.first = {}; s.done = set(); s.have = {}; s.begun = set(); s.n = 0
+        s.lock = threading.Lock(); s.tick_lock = threading.Lock(); s.sec_hd = {}; s.idx = {}; s.prog = {}; s.first = {}; s.done = set(); s.have = {}; s.begun = set(); s.n = 0
         s.model = dict(name=MM_NAME, label=MM_LABEL, prov='NWP centres')
         s.pmm = s.build_params(); s.t_log = time.time(); s.cnt = {}
         nm_ = nm; nm_.log(f'مالتی‌مدل MetStat فعال است: {len(s.pmm)} پارامتر؛ میدان‌ها در {d}')
@@ -70,15 +70,24 @@ class MMCombiner:
         if mkey not in SOURCES or run.hour not in (0, 12) or pid not in s.nm.PARAMS or pid not in s.pmm: return
         if not 0 <= (vt - run).total_seconds() / 3600 <= 120: return      # فقط پارامترهای مالتی‌مدل (بدون گروه وزنی مثل w10 رد می‌شوند)
         if field is None: return
+        k = (rk, pid, run, vt)
+        with s.lock:
+            if k in s.done: return
         p = os.path.join(s.dir, rk, pid, f'{run:%Y%m%d%H}'); os.makedirs(p, exist_ok=True)
         path = os.path.join(p, f'{mkey}_{vt:%Y%m%d%H}.npz'); tmp = path + '.tmp.npz'
         z = dict(f=np.asarray(field, np.float32))
         if extra.get('cont') is not None: z['c'] = np.asarray(extra['cont'], np.float32); z['cl'] = np.asarray(extra.get('cont_lvls', []), np.float32); z['cf'] = np.array(str(extra.get('cont_fmt', '%d')))
         if extra.get('barbs') is not None: z['bu'], z['bv'] = (np.asarray(a, np.float32) for a in extra['barbs'])
         if extra.get('note'): z['note'] = np.array(str(extra['note']))
-        np.savez(tmp, **z); os.replace(tmp, path)
+        np.savez(tmp, **z)
         with s.lock:
-            k = (rk, pid, run, vt); s.idx.setdefault(k, {})[mkey] = path; s.first.setdefault(k, time.time())
+            if k in s.done:
+                # The combiner may finish while another model encodes its field.
+                try: os.remove(tmp)
+                except OSError: pass
+                return
+            os.replace(tmp, path)
+            s.idx.setdefault(k, {})[mkey] = path; s.first.setdefault(k, time.time())
 
     def progress(s, mkey, run, vt):
         with s.lock: s.prog[(mkey, run)] = max(vt, s.prog.get((mkey, run), vt))
@@ -105,7 +114,8 @@ class MMCombiner:
 
     # ---- ترکیب
     def load(s, path):
-        z = np.load(path, allow_pickle=False); o = {k: z[k] for k in z.files}; return o
+        with np.load(path, allow_pickle=False) as z:
+            return {k: z[k] for k in z.files}
 
     def combine(s, kind, wts, arrs, pid):
         """arrs: {slot: میدان}. kind: w/max/min."""
@@ -134,6 +144,12 @@ class MMCombiner:
         s.have[rid] = set(r.get('have', [])); s.begun.add(rid); nm.log(f'▶ {MM_NAME} اجرای {rid}: {len(params)} پارامتر، {len(s.have[rid])} نقشه از قبل روی هاست')
 
     def tick(s, final=False):
+        # The background combiner and the final pass must not consume
+        # the same files at the same time.
+        with s.tick_lock:
+            return s._tick(final)
+
+    def _tick(s, final=False):
         nm = s.nm; made = {}; ks = []
         with s.lock: ks = sorted(s.idx, key=lambda k: (k[2], k[3], k[0], str(k[1]).startswith('warn'), k[1]))      # «هشدار ترکیبی» آخر تا همهٔ خطرهای همان ساعت آماده باشند
         for k in ks:
@@ -152,8 +168,11 @@ class MMCombiner:
                 import traceback; traceback.print_exc(); nm.log(f'  ! {MM_NAME} {pid} {rk} {vt:%Y%m%d%H}: {e}')
                 continue
             made[run] = made.get(run, 0) + count
-            s.done.add(k)
-            for p in s.idx.get(k, {}).values():
+            with s.lock:
+                s.done.add(k)
+                elapsed_inputs = s.idx.pop(k, {})
+                s.first.pop(k, None)
+            for p in elapsed_inputs.values():
                 try: os.remove(p)
                 except OSError: pass
         if time.time() - s.t_log > 600:                       # گزارش وضعیت برای عیب‌یابی
