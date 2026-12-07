@@ -16,7 +16,7 @@ MODELS = {
     'cfsv2':   ('CFSv2', 'CFSv2 (NOAA)', 'CFSv2'),
     # r113: CCSM4 از تولید حذف شد (درخواست کاربر)
     'gemnemo': ('GEM5_NEMO', 'GEM5-NEMO (ECCC)', 'GEM5-NEMO'),
-    'nasa':    ('NASA', 'NASA GEOS-S2S', 'NASA GEOS-S2S'),
+    'nasa':    ('NASA_GEOS5v2', 'NASA GEOS-S2S', 'NASA GEOS-S2S'),
     'gfdl':    ('GFDL', 'GFDL SPEAR', 'GFDL SPEAR'),
     'cancm':   ('CanCM4i', 'CanCM4i (ECCC)', 'CanCM4i'),
 }
@@ -35,9 +35,8 @@ def links(url):
     return [h for h in re.findall(r'href="([^"?#]+)"', get(url)) if not h.startswith(('/', 'http', '..'))]
 
 def find_dir(key):
-    names = links(BASE); key = key.lower()
-    c = [n for n in names if n.endswith('/') and key in n.lower()]
-    return BASE + (sorted(c, key=len)[0]) if c else None
+    folder = key + '/'
+    return BASE + folder if folder in links(BASE) else None
 
 def regrid(arr, lon, lat):
     """میدان lat/lon منظم → شبکهٔ کاشی (درون‌یابی مکعبی؛ رنگ‌ها بعداً گسسته می‌شوند)"""
@@ -149,8 +148,9 @@ def month_add(y, m, k): m += k; return y + (m - 1) // 12, (m - 1) % 12 + 1
 def anomaly_file(files, variable, ym, model_key, folder):
     """Select exact model, variable, month and anomaly; never use first match."""
     prefix='NMME' if model_key=='nmme' else folder
+    suffix = r'\.ENSMEAN' if model_key=='nmme' else ''
     name=re.compile(re.escape(prefix)+r'\.'+re.escape(variable)+r'\.'+
-                    re.escape(ym)+r'(?:\.[A-Za-z0-9_-]+)*\.anom\.nc',re.I)
+                    re.escape(ym)+suffix+r'\.anom\.nc',re.I)
     hits=sorted(set(f for f in files if name.fullmatch(f)))
     if len(hits)!=1:
         raise ValueError('missing or ambiguous exact anomaly file: '+model_key+'/'+variable)
@@ -165,34 +165,50 @@ def run_model(up, mkey, init_dirs, a):
     sub = subs[-1]; ym = sub[:6]; y0, m0 = int(ym[:4]), int(ym[4:6]); run = sub[:8] + '00' if len(sub) >= 9 else ym + '0800'
     if too_old(run): log(f'  ✗ {mkey}: آخرین اجرای CPC ({run}) قدیمی‌تر از {MAX_AGE_DAYS} روز است؛ منبع متوقف شده و دوباره آپلود نمی‌شود'); return 0   # r193
     files = [f for f in links(d + sub) if f.endswith('.nc')]
-    made = 0; started = False
+    # Inspect both source products before fetching/rendering either one.
+    try:
+        selected = {vn: anomaly_file(files, vn, ym, mkey, folder) for vn in VARS}
+    except ValueError as exc:
+        log(f'  ✗ {mkey}: {exc}'); return 0
+    # A source/download/render error must not call begin and replace a healthy run.
+    frames = []
+    expected = None
     for vn, (pid, fa, unit, cat, sc, mul) in VARS.items():
-        if mkey=='nmme':
-            try:
-                selected=anomaly_file(files,vn,ym,mkey,folder)
-            except ValueError as exc:
-                log(f'  ✗ {mkey}: {exc}'); continue
-        else:
-            fs=[f for f in files if vn in f.lower()]
-            if not fs: log(f'  ✗ {mkey}: فایل {vn} نیست'); continue
-            selected=fs[0]
         with tempfile.TemporaryDirectory() as td:
-            p = os.path.join(td, 'x.nc'); open(p, 'wb').write(get(d + sub + selected, True))
+            p = os.path.join(td, 'x.nc')
+            with open(p, 'wb') as target:
+                target.write(get(d + sub + selected[vn], True))
             data, lon, lat, offs, units = read_nc(p, vn, y0, m0)
-            m_ = mul if (vn != 'prate' or not units or re.search(r'(s-1|/s|s\^-1)', units.replace(' ', ''), re.I)) else 1.0
-        if not started:
-            up.call('begin', js={'model': mkey, 'run': run, 'name': mkey.upper(), 'label': label, 'info': dict(tclass='monthly', res='1°', cyc='ماهانه', prov='NOAA CPC / NMME'),
-                                 'cats': [dict(id=i, fa=f, o=o) for i, f, o in N.CATS],
-                                 'scales': {k: dict(c=styles.SC[k]['colors'], e=[None if abs(x) == math.inf else x for x in styles.SC[k]['edges']], lo=True, hi=True) for k in ('lrta', 'lrpa')},
-                                 'params': {v[0]: dict(fa=v[1], unit=v[2], cat=v[3], o=90 + i, sc=v[4], mu=v[2], alt='', me=1, ln=0) for i, v in enumerate(VARS.values())}}); started = True
-        for k in range(min(len(data), 9)):
-            y, m = month_add(y0, m0, offs[k]); valid = f'{y}{m:02d}0100'
+        lead = tuple(offs[:9])
+        if not lead or len(data)<len(lead) or lead!=tuple(range(len(lead))):
+            raise ValueError(f'{mkey} {run}: incomplete target months for {vn}')
+        if expected is None:
+            expected = lead
+        if lead != expected:
+            raise ValueError(f'{mkey} {run}: precipitation/temperature months differ')
+        m_ = mul if (vn != 'prate' or not units or re.search(r'(s-1|/s|s\^-1)', units.replace(' ', ''), re.I)) else 1.0
+        for k, offset in enumerate(lead):
+            y, m = month_add(y0, m0, offset); valid = f'{y}{m:02d}0100'
+            if not np.isfinite(data[k]).any():
+                raise ValueError(f'{mkey} {run}: no source values for {vn} {valid}')
             f = regrid(data[k] * m_, lon, lat)
-            if not np.isfinite(f).any(): continue
+            if not np.isfinite(f).any():
+                raise ValueError(f'{mkey} {run}: no usable values for {vn} {valid}')
             dat, _ = N.render_me(None, f, sc)
-            up.put(mkey, run, f'me/{pid}_{valid}.webp', dat, dict(s=offs[k])); made += 1
-    if started: up.wait(); up.call('end', js={'model': mkey, 'run': run}); log(f'✓ {mkey} {run}: {made} نقشه')
-    return made
+            if not dat or dat[:4] != b'RIFF' or dat[8:12] != b'WEBP':
+                raise ValueError(f'{mkey} {run}: invalid WebP for {vn} {valid}')
+            frames.append((f'me/{pid}_{valid}.webp', dat, dict(s=offset)))
+    up.call('begin', js={'model': mkey, 'run': run, 'name': mkey.upper(), 'label': label, 'info': dict(tclass='monthly', res='1°', cyc='ماهانه', prov='NOAA CPC / NMME'),
+                         'cats': [dict(id=i, fa=f, o=o) for i, f, o in N.CATS],
+                         'scales': {k: dict(c=styles.SC[k]['colors'], e=[None if abs(x) == math.inf else x for x in styles.SC[k]['edges']], lo=True, hi=True) for k in ('lrta', 'lrpa')},
+                         'params': {v[0]: dict(fa=v[1], unit=v[2], cat=v[3], o=90 + i, sc=v[4], mu=v[2], alt='', me=1, ln=0) for i, v in enumerate(VARS.values())}})
+    for name, dat, meta in frames:
+        up.put(mkey, run, name, dat, meta)
+    up.wait()
+    up.call('end', js={'model': mkey, 'run': run})
+    log(f'✓ {mkey} {run}: {len(frames)} نقشه')
+    return len(frames)
+
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('--host'); ap.add_argument('--key', default=''); ap.add_argument('--out'); ap.add_argument('--models', default=','.join(MODELS)); ap.add_argument('--mock', action='store_true')
