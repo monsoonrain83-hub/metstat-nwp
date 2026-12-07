@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 import unittest
 from unittest.mock import patch
 
-from new_world_preflight import parse_schedule, noaa_interval_range, audit, UTC
+from new_world_preflight import parse_schedule, noaa_interval_range, noaa_fetch_interval, audit
 
 RUN = datetime(2026, 12, 7, 6, tzinfo=timezone.utc)
 
@@ -40,6 +40,23 @@ class NewWorldCycleTests(unittest.TestCase):
         for index in (b, a, f'{a}\n{a}\n{b}'):
             with self.subTest(index=index), self.assertRaises(ValueError):
                 noaa_interval_range(index,RUN,384)
+
+    @patch('new_world_preflight.bytes_http')
+    def test_first_native_interval_accepts_only_identical_duplicate_records(self, response):
+        one='5:10:d=2026120706:APCP:surface:0-6 hour acc fcst:'
+        two='6:31:d=2026120706:APCP:surface:0-6 hour acc fcst:'
+        hdr=b'GRIB\x00\x00\x00\x02'+(21).to_bytes(8,'big')
+        ranges=[(10,30),(31,46),(31,51)]
+        for payload in (b'a',b'b'):
+            sample=[hdr+b'a7777',hdr,hdr+payload+b'7777']
+            response.side_effect = [(f'{one}\n{two}'.encode(),{})]+[
+                (value,{'Content-Range':f'bytes {s}-{e}/90'})
+                for value,(s,e) in zip(sample,ranges)]
+            if payload==b'a':
+                self.assertEqual(noaa_fetch_interval(RUN,6)[0],sample[0])
+            else:
+                with self.assertRaisesRegex(ValueError,'disagree'):
+                    noaa_fetch_interval(RUN,6)
 
     @patch('new_world_preflight.producer_inventory')
     @patch('new_world_preflight.fetch_metadata')
