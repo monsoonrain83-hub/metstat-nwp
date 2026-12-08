@@ -1,0 +1,44 @@
+[
+  {
+    "model": "arpegew",
+    "end": 102,
+    "frames": 48,
+    "batches": 6,
+    "checked": [
+      "no unauthorized write",
+      "partial plan refused",
+      "bad native proof refused",
+      "no early promotion",
+      "retained predecessor",
+      "unplanned changes refused"
+    ]
+  },
+  {
+    "model": "aifsw",
+    "end": 360,
+    "frames": 177,
+    "batches": 20,
+    "checked": [
+      "no unauthorized write",
+      "partial plan refused",
+      "bad native proof refused",
+      "no early promotion",
+      "retained predecessor",
+      "unplanned changes refused"
+    ]
+  },
+  {
+    "model": "aigfsw",
+    "end": 384,
+    "frames": 189,
+    "batches": 21,
+    "checked": [
+      "no unauthorized write",
+      "partial plan refused",
+      "bad native proof refused",
+      "no early promotion",
+      "retained predecessor",
+      "unplanned changes refused"
+    ]
+  }
+]

@@ -1,0 +1,139 @@
+--- active-reviewed.php	2026-12-08 08:20:41.373701480 -0500
++++ candidate-reviewed.php	2026-12-08 08:23:06.273310952 -0500
+@@ -489,19 +489,34 @@
+         && is_string($row['official_cumulative_sha256']??null)
+         && preg_match('~^[a-f0-9]{64}$~D',$row['official_cumulative_sha256'])===1;
+ }
+-function ms_wp_native_precipitation(string $model, array $row, array $approval, int $lead): bool {
+-    if (!isset($approval['native_water_basis']) && !isset($row['native_water_basis'])) return true;
++function ms_wp_native_precipitation(string $model, array $row, array $approval, int $lead, bool $fullPlan=false): bool {
++    if (!isset($approval['native_water_basis']) && !isset($row['native_water_basis'])) return !$fullPlan || $model==='jmag';
+     $basis=match ($model) {
+         'aigfsw'=>'native_noaa_aigfs_apcp_six_hour_windows_v1',
+         'arpegew'=>'native_meteofrance_arpege_tp_cycle_accum_v1',
++        'aifsw'=>$fullPlan?'native_ecmwf_aifs_tp_cycle_accum_v1':null,
+         default=>null
+     };
+     $p=$row['product']??null;
+     if ($basis===null || ($approval['native_water_basis']??null)!==$basis || ($row['native_water_basis']??null)!==$basis
+         || !in_array($p,['p6','p24','p48','p120','pacc'],true) || !is_string($row['official_precip_sha256']??null)
+         || preg_match('~^[a-f0-9]{64}$~D',$row['official_precip_sha256'])!==1) return false;
+-    if ($model==='arpegew') return $p!=='p120' && ($row['native_source']??null)==='Météo-France GLOB025 SP1'
+-        && ($row['interval_start_hours']??null)===0 && ($row['source_message_count']??null)===1;
++    if ($model==='arpegew'||$model==='aifsw') {
++        if ($model==='arpegew'&&$p==='p120') return false;
++        $source=$model==='arpegew'?'Météo-France GLOB025 SP1':'ECMWF Open Data AIFS Single';
++        if (($row['native_source']??null)!==$source) return false;
++        $start=$row['interval_start_hours']??null;
++        if (!$fullPlan) return $model==='arpegew' && $start===0 && ($row['source_message_count']??null)===1;
++        if (!is_int($start)||$start<0||$start>=$lead) return false;
++        $endpoints=$row['official_endpoint_sha256']??null;
++        $count=$start===0?1:2;
++        if (!is_array($endpoints)||!array_is_list($endpoints)||count($endpoints)!==$count||
++            ($row['source_message_count']??null)!==$count) return false;
++        foreach($endpoints as $native) if (!is_string($native)||!preg_match('~^[a-f0-9]{64}$~D',$native)) return false;
++        if ($count===2&&$endpoints[0]===$endpoints[1]) return false;
++        $proof=$count===1?$endpoints[0]:hash('sha256',implode('',$endpoints));
++        return hash_equals($proof,$row['official_precip_sha256']);
++    }
+     $count=match ($p) {'p6'=>1,'p24'=>4,'p48'=>8,'p120'=>20,default=>intdiv($lead,6)};
+     return ($row['native_source']??null)==='NOAA NCEP NOMADS' && ($row['source_message_count']??null)===$count
+         && $count>=1 && ($p!=='pacc' || $lead%6===0);
+@@ -520,6 +535,30 @@
+     return $needed;
+ }
+ 
++// The existing exact-approval, files and per-model locking checks still apply.
++function ms_world_reviewed_full_horizon(string $model): ?int {
++    return match($model){'arpegew'=>102,'aifsw'=>360,'aigfsw'=>384,default=>null};
++}
++
++function ms_world_reviewed_required(string $model, DateTimeImmutable $init, array $frames): array {
++    if ($model==='jmag') return ms_jmag_required_rain_missing($init,$frames);
++    $end=ms_world_reviewed_full_horizon($model);
++    if ($end===null) return ['unsupported'];
++    $missing=[];
++    foreach (['p6'=>6,'pacc'=>6,'p24'=>24] as $product=>$start) {
++        for ($h=$start;$h<=$end;$h+=6) {
++            $v=$init->add(new DateInterval('PT'.$h.'H'))->format('YmdH');
++            $key='world/'.$product.'_'.$v.'.webp';
++            if (!isset($frames[$key])) $missing[]=$key;
++        }
++    }
++    return $missing;
++}
++
++function ms_world_has_full_review(string $model, array $state): bool {
++    return ms_world_reviewed_full_horizon($model)!==null && ($state['verified_full_world_rain']??false)===true;
++}
++
+ function ms_world_release(): void {
+     global $C,$NWP;
+ $model=$_POST['model']??''; $run=$_POST['run']??'';
+@@ -546,9 +585,18 @@
+ if ($S['run']!==null && $run<$S['run']) jout(['error'=>'older run'],409);
+ // This server-side plan narrows existing review authorization; it never grants approval.
+ // Staged state is NOT a catalog input. Existing unconfigured publishers follow their old path.
+-$atomic=$model==='jmag'?($C['world_atomic_rollovers_v1']['jmag'][$run]??null):null;
++$atomic=null;
++// Non-JMA plans are explicit, private, and manual. The existing OIDC policy
++// remains exactly as it was; a short automated run cannot displace a new
++// full-cycle release once the live state carries an independently checked stamp.
++if ($model==='jmag' || (ms_world_reviewed_full_horizon($model)!==null &&
++    !isset($_POST['review']) && !isset($_POST['oidc']))) {
++    $atomic=$C['world_atomic_rollovers_v1'][$model][$run]??null;
++}
+ if ($model==='jmag' && $S['run']!==$run && $atomic===null)
+     jout(['error'=>'new JMA cycle requires reviewed atomic release'],409);
++if ($atomic===null && ms_world_has_full_review($model,$S))
++    jout(['error'=>'current full world forecast requires an equally complete reviewed successor'],409);
+ $atomicPlanHash=null; $atomicFrames=[];$shadow=null; $shadowPath=null; $lookUp=$S;
+ if ($atomic!==null) {
+     if (!is_array($atomic) || ($atomic['run']??null)!==$run || !ms14_run($atomic['previous_run']??null)
+@@ -564,8 +612,8 @@
+             || !ms14_run($am[2])||!is_string($v)||!preg_match('~^[a-f0-9]{64}$~D',$v))
+             jout(['error'=>'atomic rollover plan frame identity'],409);
+     }
+-    $missingRain=ms_jmag_required_rain_missing($rt,$atomicFrames);
+-    if ($missingRain) jout(['error'=>'JMA atomic plan lacks required rain frames','missing'=>count($missingRain),'sample'=>$missingRain[0]],409);
++    $missingRain=ms_world_reviewed_required($model,$rt,$atomicFrames);
++    if ($missingRain) jout(['error'=>$model==='jmag'?'JMA atomic plan lacks required rain frames':'world atomic plan lacks required rain frames','missing'=>count($missingRain),'sample'=>$missingRain[0]],409);
+     ksort($atomicFrames);
+     $atomicPlanHash=hash('sha256',json_encode([$model,$run,$atomic['previous_run'],$atomic['previous_state_sha256'],$atomicFrames],JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR));
+     if ($S['run']===$run) {
+@@ -648,7 +696,7 @@
+  if (($p==='p1'&&$lead>72)||($p==='p3'&&$lead>144)||(isset($every[$p])&&$lead%$every[$p]!==0)||(in_array($p,['p48','p120'],true)&&(int)$vt->format('H')!==6)) jout(['error'=>'release window schedule'],400);
+  if ($p==='z500an' && !ms_wp_anomaly_provenance($model,$run,$row,$approval,$lookUp,$vt)) jout(['error'=>'release paired ERA5 anomaly provenance'],400);
+  $start=$hours===-1?0:$lead-$hours;
+- if (in_array($p,['p6','p24','p48','p120','pacc'],true) && !ms_wp_native_precipitation($model,$row,$approval,$lead)) jout(['error'=>'release native precipitation provenance'],400);
++ if (in_array($p,['p6','p24','p48','p120','pacc'],true) && !ms_wp_native_precipitation($model,$row,$approval,$lead,$atomic!==null)) jout(['error'=>'release native precipitation provenance'],400);
+  if (($row['interval_start_hours']??null)!==$start||($row['interval_end_hours']??null)!==$lead||($row['units']??null)!==$unit||($row['palette']??null)!==$palette||($row['corrected']??null)!==(!in_array($p,['z500h','z500an'],true))) jout(['error'=>'release correction or interval'],400);
+  if (($P[$p]['sc']??null)!==$palette||($P[$p]['unit']??null)!==$unit||!isset($scales[$palette]['c'],$scales[$palette]['e'])||!$shaok($row['palette_sha256']??null)||!hash_equals($row['palette_sha256'],$paletteDigest($scales[$palette]))) jout(['error'=>'release palette mismatch'],409);
+  $fraction=$row['finite_fraction']??null;if ((!is_int($fraction)&&!is_float($fraction))||!is_finite((float)$fraction)||$fraction<.98||$fraction>1) jout(['error'=>'release coverage'],400);
+@@ -676,8 +724,11 @@
+     $g['official_precip_sha256']=$row['official_precip_sha256'];
+     $g['source_message_count']=$row['source_message_count'];
+     if ($model==='arpegew') {
+-        $g['calculation']='native Météo-France ARPEGE tp from cycle start; approved Iran-only elevation correction';
++        $g['calculation']='native Météo-France ARPEGE TP, exact cycle accumulation or endpoint difference; approved Iran-only elevation correction';
+         $g['attribution']='Météo-France Open Data (Licence Ouverte 2.0)';
++    } elseif ($model==='aifsw') {
++        $g['calculation']='native ECMWF AIFS TP, exact cycle accumulation or endpoint difference; approved Iran-only elevation correction';
++        $g['attribution']='ECMWF Open Data (CC-BY-4.0)';
+     } else {
+         $g['calculation']='NOAA AIGFS contiguous native six-hour APCP intervals; approved Iran-only elevation correction';
+         $g['attribution']='NOAA NCEP NOMADS';
+@@ -774,6 +825,13 @@
+     $full=['run'=>$run,'publisher'=>'worldrelease-v2','name'=>$name,'label'=>$name,'started'=>gmdate('c'),
+          'status'=>'complete','items'=>$shadow['items'],'info'=>['tclass'=>'daily','res'=>$res,'cyc'=>'00/06/12/18','prov'=>'Open-Meteo / '.$producer,'coverage'=>'approved release frames only'],
+          'ended'=>gmdate('c'),'atomic_plan_sha256'=>$atomicPlanHash];
++    if (ms_world_reviewed_full_horizon($model)!==null) {
++        $full['verified_full_world_rain']=true;
++        $full['info']['coverage']='verified complete six-hour precipitation windows';
++        if ($model==='arpegew') $full['info']['prov']='Météo-France Open Data';
++        if ($model==='aigfsw') $full['info']['prov']='NOAA NCEP NOMADS';
++        if ($model==='aifsw') $full['info']['prov']='ECMWF Open Data';
++    }
+     // All assets already exist; a later manifest rebuild can only see the complete new state.
+     jsave($SF,$full);manifest(true,$releaseManifestLock);
+     flock($releaseManifestLock,LOCK_UN);flock($gl,LOCK_UN);flock($lock,LOCK_UN);
