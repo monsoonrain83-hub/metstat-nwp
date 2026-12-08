@@ -27,3 +27,34 @@ class Readiness(unittest.TestCase):
     def test_slow_source_and_up_to_date_are_distinct(self):
         self.assertEqual(inspect("jmag",meta(range(0,25,6)),cat("jmag","2026120800"),NOW)["state"],"site_cycle_current_metadata_only")
         self.assertEqual(inspect("jmag",meta(range(0,25,6)),cat("jmag","2026120800"),R+timedelta(hours=48))["state"],"completed_source_is_stale")
+
+    def jma_rain_rows(self, run, end):
+        return [dict(m="jmag",r="world",p=p,s=h,v=(run+timedelta(hours=h)).strftime("%Y%m%d%H"))
+                for p,start in (("p6",6),("pacc",6),("p24",24)) for h in range(start,end+1,6)]
+
+    def test_equal_counts_with_duplicates_wrong_region_and_run_do_not_pass(self):
+        rows=self.jma_rain_rows(R,264)
+        removed=rows.pop()
+        rows.extend([rows[0],dict(removed,r="iran"),dict(removed,run="2026120718"),dict(removed,v="2026121800")])
+        c=cat("jmag","2026120800",rows)
+        c["models"]["jmag"]["status"]="complete"
+        audit=inspect("jmag",meta(range(0,265,6)),c,NOW)
+        self.assertTrue(audit["false_public_completion"])
+        self.assertEqual(audit["public_precipitation"]["missing"],{"p6":[],"pacc":[],"p24":[264]})
+
+    def test_real_coverage_long_and_short_cycles(self):
+        for run,end,expected in [(R,264,129),(R-timedelta(hours=6),132,63)]:
+            c=cat("jmag",run.strftime("%Y%m%d%H"),self.jma_rain_rows(run,end))
+            c["models"]["jmag"]["status"]="complete"
+            audit=inspect("jmag",meta(range(0,265,6)),c,NOW)
+            self.assertFalse(audit["false_public_completion"])
+            info=audit["public_precipitation"]
+            self.assertEqual(sum(info["present"].values()),expected)
+            self.assertTrue(info["complete"])
+
+    def test_in_progress_is_not_false_completion(self):
+        c=cat("jmag","2026120800")
+        c["models"]["jmag"]["status"]="downloading"
+        audit=inspect("jmag",meta([],False),c,NOW)
+        self.assertFalse(audit["false_public_completion"])
+        self.assertFalse(audit["public_precipitation"]["complete"])
