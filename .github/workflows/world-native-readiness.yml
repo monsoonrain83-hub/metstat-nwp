@@ -1,0 +1,48 @@
+name: Native forecast readiness (global)
+on:
+  schedule:
+    - cron: '21,51 * * * *'
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Optional single model to check
+        type: choice
+        options: [all, arpegew, aifsw, aigfsw, jmag]
+        default: all
+permissions:
+  contents: read
+concurrency:
+  group: metstat-world-native-readiness
+  cancel-in-progress: false
+jobs:
+  inspect:
+    name: Check provider completeness and public forecast
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SELECTED_MODEL: ${{ inputs.model || 'all' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test exact-cycle and fail-closed scheduling rules
+        working-directory: ops/world-readiness
+        run: python3 -m unittest -v test_world_native_readiness
+      - name: Read native provider metadata and public model catalog
+        working-directory: ops/world-readiness
+        shell: bash
+        run: |
+          opts=()
+          case "$SELECTED_MODEL" in
+            all) ;;
+            arpegew|aifsw|aigfsw|jmag) opts=(--model "$SELECTED_MODEL");;
+            *) exit 2 ;;
+          esac
+          python3 world_native_readiness.py "${opts[@]}" --output world-readiness.json
+      - name: Keep a short-lived readiness receipt
+        uses: actions/upload-artifact@v4
+        with:
+          name: world-native-readiness
+          path: ops/world-readiness/world-readiness.json
+          retention-days: 2
+          if-no-files-found: error
