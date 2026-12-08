@@ -29,13 +29,11 @@ def host_run(host, key):
     if not host: return None
     try:
         import requests
-        m = requests.get(host.rstrip('/') + '/data/manifest.json', timeout=60, headers={'User-Agent': 'MetStat-seas5/1.0'}).json()['models']
-        info = m.get(key) or {}
-        minimum = 10 if key == 'ecmwfseas' else 6
-        if info.get('status') != 'complete' or int(info.get('done') or 0) < minimum:
-            log(f'  ⚠ {key}: incomplete on host — status={info.get("status")} count={info.get("done")} expected at least {minimum}; regenerate')
-            return None
-        return info.get('run')
+        from model_freshness import complete_run
+        response = requests.get(host.rstrip('/') + '/data/manifest.json', timeout=60,
+                                headers={'User-Agent': 'MetStat-seas5/1.0', 'Cache-Control': 'no-cache'})
+        response.raise_for_status()
+        return complete_run(response.json(), key)
     except Exception as e:
         log(f'  ⓘ manifest هاست خوانده نشد ({type(e).__name__}) — بدون بررسی تکراری‌بودن ادامه می‌دهم'); return None
 
@@ -122,11 +120,16 @@ def main():
         if len(fields) < len(VARS):
             log(f'  ✗ SEAS5 {run}: فقط {len(fields)}/{len(VARS)} متغیر دریافت شد؛ انتشار ناقص ممنوع است')
             continue
+        if any(offs != list(range(LEADS)) or d.shape[0] != LEADS or
+               not np.isfinite(d).reshape(LEADS, -1).any(axis=1).all()
+               for d, _, _, offs in fields.values()):
+            log(f'  ✗ SEAS5 {run}: a lead is missing or contains no usable data; existing maps kept')
+            continue
         published = publish(up, fields, y, m, run)
         if a.host:
             missing = [k for k in SEAS_MODELS if host_run(a.host, k) != run]
         else:
-            missing = [k for k in SEAS_MODELS if published.get(k, 0) < (10 if k == 'ecmwfseas' else 6)]
+            missing = [k for k in SEAS_MODELS if published.get(k, 0) < (12 if k == 'ecmwfseas' else 8)]
         if missing:
             log(f'  ✗ SEAS5 {run}: بعد از انتشار، وضعیت یا تعداد فایل‌ها در هاست ناقص است: {missing}; added={published}')
             return 2
