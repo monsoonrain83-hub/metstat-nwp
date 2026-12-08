@@ -9,11 +9,13 @@ import urllib.request
 from pathlib import Path
 from datetime import datetime, timezone
 from seasonal_upload import upload
+from seasonal_gallery_pack import validate_pack, validate_rendered_images
 from playwright.sync_api import sync_playwright
 
 SITE = os.getenv('SITE_URL', 'https://wtafkik.ir')
 BASE = SITE + '/online/data/sfc/'
 KINDS = ['c', 'mean', 'skill'] + [f'm{i}' for i in range(1, 11)]
+RENDER_VIEW = Path(__file__).with_name('seasonal_gallery_view.js').read_text(encoding='utf-8')
 
 
 def read(url):
@@ -50,6 +52,7 @@ def main():
         filename = f'sfc_result_{p}.json'
         raw = (Path(pack_dir) / filename).read_bytes() if pack_dir else read(BASE + filename)
         packs[p] = json.loads(raw)
+        validate_pack(packs[p], p, issued)
     for par, pack in packs.items():
         if pack['issued'].replace('.000Z','Z') != issued.replace('.000Z','Z') or pack['par'] != par or len(pack['T']) != 5:
             raise ValueError('Incomplete or mismatched product ' + par)
@@ -67,30 +70,32 @@ def main():
             page.wait_for_function("typeof sfShowMap === 'function'")
             page.evaluate("""async () => {
               await sfLoad();
-              const box=document.createElement('div');
-              box.id='sfMapBox'; document.body.append(box);
+              if (!document.getElementById('sfMapBox')) {
+                const box=document.createElement('div');
+                box.id='sfMapBox'; document.body.append(box);
+              }
               // Export the unchanged canvas without installing interactive resize handlers.
               // Each normal card retains its canvas through a window listener.
               window.caCard=(title,canvas,note,host)=>{
                 const card=document.createElement('article'), wrap=document.createElement('div');
                 wrap.className='caImgWrap';
-                const image=new Image(); image.src=canvas.toDataURL('image/png');
+                const image=new Image(), png=canvas.toDataURL('image/png'); image.src=png;
+                if (Array.isArray(window.__metstatGalleryProof)) window.__metstatGalleryProof.push({
+                  ...SF.view, par:SF.o.par, lang:LANG, title:String(title), png
+                });
                 wrap.append(image);card.append(wrap);host.prepend(card);return card;
               };
             }""")
             for par, pack in packs.items():
                 rows = products[par] = []
+                seen = set()
                 page.evaluate("""p=>{SF.o.par=p.par; SF.o.reg=''; SF.upd=new Date(p.built);
                   SF.out.auto=p; SF.cards.clear();}""",pack)
                 for idx in range(1 if smoke else 5):
                     row = page.evaluate('''i => {const t=SF.out.auto.T[i].t; return {t,label:sfMonLab(t),validUntil:new Date(sfGDate(t).getTime()+15*864e5).toISOString(),maps:{}}}''',idx)
                     for kind in kinds:
                         print('Rendering',lang,par,idx+1,kind,flush=True)
-                        png = page.evaluate("""async ([ti,kind])=>{
-                          SF.views.auto={mode:'auto',ti,kind}; SF.cards.clear();
-                          const box=document.getElementById('sfMapBox'); box.replaceChildren();
-                          await sfShowMap('auto'); return box.querySelector('.caImgWrap img').src;
-                        }""",[idx,kind])
+                        png = page.evaluate(RENDER_VIEW, [idx,kind,row['t'],par,lang])
                         if not png.startswith('data:image/png;base64,iVBOR'):
                             raise ValueError('Invalid rendered PNG')
                         raw_png = base64.b64decode(png.split(',',1)[1], validate=True)
@@ -99,10 +104,13 @@ def main():
                             raise ValueError('Unexpected map dimensions')
                         data = json.dumps({'png':png}).encode()
                         name = 'g_' + hashlib.sha256(data).hexdigest()[:32]
+                        if name in seen: raise ValueError(f'Duplicate seasonal map: {lang}/{par}/{idx}/{kind}')
+                        seen.add(name)
                         publish(name + '.json',data)
                         row['maps'][kind] = name
                     rows.append(row)
                     print(lang, par, idx + 1, 'rendered', flush=True)
+                validate_rendered_images(rows, kinds, 1 if smoke else 5)
             page.close()
         browser.close()
     if hashlib.sha256(read(BASE + 'sfc_idx.json') + read(BASE + 'era5_iran.json')).hexdigest() != source_hash:
