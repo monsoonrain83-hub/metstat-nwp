@@ -20,6 +20,7 @@ import numpy as np
 from scipy.ndimage import map_coordinates, gaussian_filter
 from PIL import Image, ImageDraw, ImageFont
 import styles, secondary, warn_icons, id_points, wind_tile, hl_centers
+from icon_end_gate import inspect_icon_completion
 styles.SC.update(secondary.SECSC)
 
 UTC = timezone.utc
@@ -1516,7 +1517,21 @@ class Engine:
         if made: log(f'■ {M["name"]} {rid}: +{made} نقشه ({time.time() - t0:.0f} ثانیه)')
         complete = st.done_i >= len(vts) - 1 and meta.get('completed', True)
         if complete and not getattr(st, 'ended', False) and not s.sink_only:
-            s.up.call('end', js={'model': mkey, 'run': rid}); st.ended = True
+            if not vts:
+                return made > 0
+            if mkey == 'icon' and s.up.host:
+                # The two workers split products, not valid times. A worker seeing every
+                # source time says nothing about whether the other worker uploaded pacc.
+                now_check = time.monotonic()
+                if now_check < getattr(st, 'icon_end_retry_at', 0):
+                    return made > 0
+                st.icon_end_retry_at = now_check + 120
+                verified, reason = inspect_icon_completion(s.up.host, rid, s.regions)
+                if not verified:
+                    log(f'  ⏳ ICON {rid} completion withheld: {reason}')
+                    return made > 0
+            end_reply = s.up.call('end', js={'model': mkey, 'run': rid})
+            st.ended = end_reply.get('ok') is True
         return made > 0
 
     # ---------- یک گام زمانی
