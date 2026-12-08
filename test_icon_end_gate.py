@@ -1,0 +1,37 @@
+from datetime import datetime,timedelta
+import io,json,unittest
+from icon_end_gate import HORIZONS,REGIONS,missing_pacc,inspect_icon_completion
+
+def manifest(run):
+    dt=datetime.strptime(run,"%Y%m%d%H")
+    return {"models":{"icon":{"run":run,"status":"complete"}},
+            "items":[dict(m="icon",r=r,p="pacc",s=t,v=(dt+timedelta(hours=t)).strftime("%Y%m%d%H"))
+                     for r in REGIONS for t in range(6,HORIZONS[run[-2:]]+1,6)]}
+
+class Gate(unittest.TestCase):
+    def setUp(self): self.run="2026120800"; self.doc=manifest(self.run)
+    def gate(self,regions=REGIONS,get=None):
+        return inspect_icon_completion("https://example.test/online",self.run,regions,
+                    get=get or (lambda req,timeout:io.BytesIO(json.dumps(self.doc).encode())))
+    def test_full(self): self.assertTrue(self.gate()[0])
+    def test_old_run(self):
+        self.doc["models"]["icon"]["run"]="2026120718"
+        self.assertFalse(self.gate()[0])
+    def test_interior_hole_despite_valid_end(self):
+        self.doc["items"]=[x for x in self.doc["items"] if not (x["r"]=="iran" and x["s"]==12)]
+        self.assertEqual(missing_pacc(self.doc,self.run)["iran"],[12])
+        self.assertFalse(self.gate()[0])
+    def test_wrong_validity(self):
+        self.doc["items"][0]["v"]="2026120706"
+        self.assertFalse(self.gate()[0])
+    def test_duplicate_does_not_cover_another_region(self):
+        self.doc["items"]=[x for x in self.doc["items"] if x["r"]!="me"]*2
+        self.assertFalse(self.gate()[0])
+    def test_different_lower_horizon(self):
+        for cycle in ("06","18"):
+            run="20261208"+cycle
+            self.assertEqual(missing_pacc(manifest(run),run),{r:[] for r in REGIONS})
+    def test_partial_regional_job(self):
+        self.assertFalse(self.gate(("me",))[0])
+    def test_broken_response(self):
+        self.assertFalse(self.gate(get=lambda *_a,**_kw:io.BytesIO(b"502"))[0])
