@@ -23,6 +23,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       ready: ${{ steps.source.outputs.ready }}
+      cycle: ${{ steps.source.outputs.cycle }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -46,3 +47,26 @@ jobs:
       publish: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish) }}
     secrets:
       MX_KEY: ${{ secrets.MX_KEY }}
+  verify-publication:
+    needs: [gate, reviewed]
+    if: ${{ always() && !cancelled() && needs.gate.outputs.ready == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish)) }}
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reject publisher error or skipped job
+        env:
+          WORKER_OUTCOME: ${{ needs.reviewed.result }}
+        run: |
+          if [ "$WORKER_OUTCOME" != success ]; then
+            echo "::error::AIFS publisher did not succeed ($WORKER_OUTCOME)"
+            exit 1
+          fi
+      - name: Verify expected or superseding run in public catalog
+        env:
+          EXPECTED_CYCLE: ${{ needs.gate.outputs.cycle }}
+        run: python3 production_aifs_gate.py --verify "$EXPECTED_CYCLE"

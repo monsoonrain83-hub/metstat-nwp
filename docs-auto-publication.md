@@ -5,7 +5,7 @@ completed in Open-Meteo, expose every boundary 0/6/12/18/24, and have exact-cycl
 official ECMWF precipitation records at 6/12/18/24 before it can start the
 existing pinned, authenticated and independently verifying worker. Already
 published and older cycles are skipped. A visible but partial same cycle is
-not overwritten by this scheduler. An error in a readiness read is a skip, not
+not overwritten by this scheduler. An unavailable source or host read fails the gate closed and is visible as an error, not
 permission to publish. The worker continues to publish only its approved
 nine products; this change does not expand its horizon.
 
@@ -24,3 +24,14 @@ References:
 - https://github.com/open-meteo/open-data#updates-to-real-time-weather-forecasts
 - https://github.com/ecmwf/ecmwf-opendata
 - https://docs.github.com/en/actions/concepts/workflows-and-actions/concurrency
+
+An authorized AIFS worker reporting success is not treated as proof of publication:
+a separate read-only job checks the new or superseding cycle and all nine
+approved catalog rows. It does not change the pinned publisher or authorize
+overwriting a partially published cycle. It does not independently decode
+the nine maps; it checks the publicly listed products.
+
+The independent hourly world source lag audit compares completed Open-Meteo
+metadata with the MetStat catalog for ARPEGE, JMA, and AIGFS. It reports
+newer source metadata, stale/unready source, and probe errors separately.
+It is read-only, does not certify native fields, and never dispatches a publisher.

@@ -36,3 +36,32 @@ class Gate(unittest.TestCase):
         self.assertFalse(official_precipitation(RUN,24,lambda *_:json.dumps(base|{"date":"20261207"}).encode()))
     def test_no_official_no_release(self):
         self.assertEqual(decide(self.src,self.cat,self.now,lambda r,h:h!=24)[1],"official_exact_cycle_precip_not_ready")
+    def test_official_404_is_wait_but_503_is_error(self):
+        from urllib.error import HTTPError
+        for status in (404,503):
+            def reader(*_):
+                raise HTTPError("https://example.invalid",status,"",{},None)
+            if status==404:
+                self.assertFalse(official_precipitation(RUN,6,reader))
+            else:
+                with self.assertRaises(HTTPError):
+                    official_precipitation(RUN,6,reader)
+    def test_verify_rejects_green_worker_with_older_catalog(self):
+        from production_aifs_gate import verify_catalog
+        self.assertEqual(verify_catalog(self.cat,RUN,self.now),(False,"host_still_serving_older_cycle"))
+    def test_verify_requires_all_distinct_approved_rows_for_same_run(self):
+        from production_aifs_gate import verify_catalog
+        self.cat["models"]["aifsw"]["run"]="2026120800"
+        rows=[dict(m="aifsw",r="world",p=p,s=h,v=(RUN+timedelta(hours=h)).strftime("%Y%m%d%H")) for p,h in PUBLISH_ROWS]
+        self.cat["items"]=rows[:-1]+[rows[0],dict(rows[-1],run="2026120718")]
+        self.assertEqual(verify_catalog(self.cat,RUN,self.now),(False,"host_catalog_missing_approved_products"))
+        self.cat["items"].append(rows[-1])
+        self.assertTrue(verify_catalog(self.cat,RUN,self.now)[0])
+    def test_verify_never_accepts_future_cycle(self):
+        from production_aifs_gate import verify_catalog
+        self.cat["models"]["aifsw"]["run"]="2026120806"
+        self.assertEqual(verify_catalog(self.cat,RUN,self.now),(False,"host_catalog_future_cycle"))
+    def test_verify_returns_failure_when_catalog_is_unreachable(self):
+        from production_aifs_gate import verify_live
+        def reader(*_):raise TimeoutError("fixture")
+        self.assertEqual(verify_live("2026120800",reader=reader,sleep=lambda _:None),1)

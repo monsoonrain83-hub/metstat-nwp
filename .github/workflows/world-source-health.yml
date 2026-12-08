@@ -1,0 +1,30 @@
+name: MetStat world model source lag
+on:
+  schedule:
+    - cron: "43 * * * *"
+  workflow_dispatch: {}
+  push:
+    branches: [main]
+    paths: [world_source_health.py, test_world_source_health.py, .github/workflows/world-source-health.yml]
+permissions:
+  contents: read
+concurrency:
+  group: metstat-world-source-health
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest test_world_source_health -v
+      - run: python3 world_source_health.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: world-source-health
+          path: world_source_health.json
+          if-no-files-found: warn
+          retention-days: 7
