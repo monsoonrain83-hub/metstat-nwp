@@ -1,6 +1,7 @@
 """Determine when the installed, pinned AIFS publisher can safely run."""
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from hashlib import sha256
 import argparse, json, os, re, time
 from urllib.error import HTTPError
 from urllib.request import Request,urlopen
@@ -8,6 +9,8 @@ from urllib.request import Request,urlopen
 UTC=timezone.utc
 SOURCE="https://openmeteo.s3.amazonaws.com/data_spatial/ecmwf_aifs025_single/latest.json"
 CATALOG="https://wtafkik.ir/online/model_catalog.php"
+MAPS="https://wtafkik.ir/online/data/nwp/aifsw/"
+RASTER_LIMIT=4*1024*1024
 LEADS=(6,12,18,24)
 PUBLISH_ROWS={("p6",h) for h in LEADS}|{("pacc",h) for h in LEADS}|{("p24",24)}
 
@@ -81,6 +84,43 @@ def verify_catalog(cat,minimum,now):
     if PUBLISH_ROWS-seen_rows(cat,run):return False,"host_catalog_missing_approved_products"
     return True,"all_nine_approved_maps_listed_for_expected_or_newer_cycle_"+visible
 
+def verify_rasters(cat, run, reader=read):
+    """Verify the exact immutable public bytes, not just catalog coverage."""
+    wanted={}
+    for row in cat["items"]:
+        if row.get("m")!="aifsw" or row.get("r")!="world" or row.get("run",run)!=run:
+            continue
+        product,lead=row.get("p"),row.get("s")
+        if type(lead) is not int or (product,lead) not in PUBLISH_ROWS:
+            continue
+        valid=row.get("v")
+        if (cast_cycle(run)+timedelta(hours=lead)).strftime("%Y%m%d%H")!=valid:
+            continue
+        digest=(row.get("g") or {}).get("sha256")
+        if row.get("x")!="webp" or not re.fullmatch(r"[a-f0-9]{64}",digest or ""):
+            return False
+        key=(product,valid)
+        if key in wanted and wanted[key]!=digest:
+            return False
+        wanted[key]=digest
+    if len(wanted)!=len(PUBLISH_ROWS):
+        return False
+
+    def exact_file(entry):
+        (product,valid),digest=entry
+        data=reader(f"{MAPS}{run}/world/{product}_{valid}.webp",RASTER_LIMIT)
+        if len(data)<25 or data[:4]!=b"RIFF" or data[8:16]!=b"WEBPVP8L" or data[20]!=0x2F:
+            return False
+        chunk=int.from_bytes(data[16:20],"little")
+        packed=int.from_bytes(data[21:25],"little")
+        return (int.from_bytes(data[4:8],"little")+8==len(data)
+                and chunk>=5 and len(data)==20+chunk+chunk%2
+                and (1+(packed&0x3FFF),1+((packed>>14)&0x3FFF))==(1440,721)
+                and sha256(data).hexdigest()==digest)
+
+    with ThreadPoolExecutor(3) as pool:
+        return all(list(pool.map(exact_file,wanted.items())))
+
 def report(ok,reason,run):
     print(f"AIFS gate: {reason} cycle={run or 'none'}",flush=True)
     if os.getenv("GITHUB_OUTPUT"):
@@ -95,10 +135,12 @@ def verify_live(minimum,reader=read,sleep=time.sleep):
             now=datetime.now(UTC)
             cat=json.loads(reader(CATALOG+"?aifs_verify="+str(time.time_ns()),24000000))
             ok,why=verify_catalog(cat,minimum,now)
+            if ok and not verify_rasters(cat,cat["models"]["aifsw"]["run"],reader):
+                ok,why=False,"public_raster_integrity_check_failed"
         except (OSError,ValueError,TypeError,AttributeError,KeyError):
             ok,why=False,"host_catalog_unavailable_or_invalid"
         if ok:
-            print(why,flush=True)
+            print(why+"; all nine raster digests and dimensions matched",flush=True)
             return 0
     print(f"::error::AIFS publication unconfirmed: {why}",flush=True)
     return 1
@@ -147,7 +189,16 @@ def main():
     report(ok,reason,run)
     if reason=="catalog_run_invalid":return 1
     if reason=="same_cycle_requires_repair_review":
-        print("::warning::The public AIFS cycle is missing approved maps; no overwrite attempted.",flush=True)
+        print("::error::The public AIFS cycle is missing approved maps; no overwrite attempted.",flush=True)
+        return 1
+    if reason=="approved_products_already_published":
+        try:
+            if verify_rasters(public,run):return 0
+        except (OSError,ValueError,TypeError,AttributeError,KeyError):
+            pass
+        print("::error::The public AIFS catalog lists raster files that cannot be verified; no overwrite attempted.",flush=True)
+        return 1
     return 0
 
 if __name__=="__main__":raise SystemExit(main())
+

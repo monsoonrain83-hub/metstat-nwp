@@ -1,6 +1,7 @@
 from datetime import datetime,timedelta,timezone
 import unittest,json
-from production_aifs_gate import decide,official_precipitation,PUBLISH_ROWS
+from hashlib import sha256
+from production_aifs_gate import decide,official_precipitation,PUBLISH_ROWS,verify_rasters
 RUN=datetime(2026,12,8,0,tzinfo=timezone.utc)
 class Gate(unittest.TestCase):
     def setUp(self):
@@ -65,3 +66,31 @@ class Gate(unittest.TestCase):
         from production_aifs_gate import verify_live
         def reader(*_):raise TimeoutError("fixture")
         self.assertEqual(verify_live("2026120800",reader=reader,sleep=lambda _:None),1)
+    def raster_fixture(self):
+        # Unit-test the header and hash contract without a raster codec dependency.
+        payload=b"RIFF"+(18).to_bytes(4,"little")+b"WEBPVP8L"+(5).to_bytes(4,"little")
+        payload+=b"\x2f"+((1440-1)|((721-1)<<14)).to_bytes(4,"little")+b"\0"
+        rows=[]
+        for product,h in PUBLISH_ROWS:
+            rows.append(dict(m="aifsw",r="world",p=product,s=h,x="webp",g={"sha256":sha256(payload).hexdigest()},
+                             v=(RUN+timedelta(hours=h)).strftime("%Y%m%d%H")))
+        return {"items": rows},payload
+    def test_nine_exact_public_file_hashes(self):
+        cat,payload=self.raster_fixture()
+        urls=[]
+        def reader(url,limit):
+            urls.append(url)
+            return payload
+        self.assertTrue(verify_rasters(cat,"2026120800",reader))
+        self.assertEqual(len(set(urls)),9)
+        self.assertTrue(all("/aifsw/2026120800/world/" in u for u in urls))
+    def test_catalog_row_alone_is_not_publication(self):
+        cat,payload=self.raster_fixture()
+        self.assertFalse(verify_rasters(cat,"2026120800",lambda *_: b"<html>Unavailable</html>"))
+        self.assertFalse(verify_rasters(cat,"2026120800",lambda *_: payload[:-1]+b"\x01"))
+        self.assertFalse(verify_rasters({"items":cat["items"][:-1]},"2026120800",lambda *_:payload))
+    def test_conflicting_catalog_hash_is_rejected(self):
+        cat,payload=self.raster_fixture()
+        cat["items"].append(cat["items"][0]|{"g":{"sha256":"0"*64}})
+        self.assertFalse(verify_rasters(cat,"2026120800",lambda *_:payload))
+
