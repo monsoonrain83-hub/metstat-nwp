@@ -33,12 +33,4 @@ jobs:
         env:
           MX_HOST: ${{ secrets.MX_HOST }}
           MX_KEY: ${{ secrets.MX_KEY }}
-        run: |
-          host="${MX_HOST%/}"; ok=0; fail=0
-          for f in sfc_out/*.json; do
-            n=$(basename "$f")
-            code=$(curl -sS -m 180 -o /tmp/r.txt -w "%{http_code}" -X POST --data-binary @"$f" "$host/nwp_upload.php?a=sfput&name=$n&key=$MX_KEY")
-            echo "$n -> $code $(head -c 120 /tmp/r.txt)"
-            if [ "$code" = "200" ]; then ok=$((ok+1)); else fail=$((fail+1)); fi
-          done
-          echo "uploaded=$ok failed=$fail"; test $ok -gt 0 && test $fail -eq 0
+        run: python seasonal_upload.py sfc_out/*.json
