@@ -29,3 +29,22 @@ do not clear the full set of T2m/Z500, anomalies, terrain correction, or hosting
 The result is not deployable from this tool. Public promotion still needs the
 full approved product set, independent anomaly and terrain checks, and an
 all-or-nothing release rehearsal with exact predecessor retention.
+
+## December 8, 2026 00Z production handoff
+
+The main MetStat catalogue still reports `jmag` 2026120400, 17 files, and
+cumulative precipitation only through +36 h. Do not replace or label that
+run complete based on a partial upload. The exact December 8 Open-Meteo
+source has all 45 expected valid times through +264 h. The prior paired
+check qualified all 129 rainfall windows (maximum 0.05 mm for 6 h, 0.20 mm
+for 24 h, 1.65 mm for run accumulation). New ERA5 500 hPa normals for
+December 8 12Z and December 9 00Z each use all 30 matching UTC slots from
+1991–2020. These are science inputs, not evidence of website publication.
+
+A fresh original-archive recheck returned HTTP 503, so the new temperature
+and height field set was not cleared against the original producer. Keep the
+existing run online. Before swapping the active cycle, verify the remaining
+same-cycle parameters, test exact live palette and Iran-only terrain bounds,
+and stage a complete, hash-matched set with single-step promotion and the
+current run available as predecessor. A standalone HTML preview is not a
+publication result.
