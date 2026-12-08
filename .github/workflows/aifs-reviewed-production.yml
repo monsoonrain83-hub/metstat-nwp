@@ -1,22 +1,46 @@
 name: AIFS reviewed production
 on:
   schedule:
-    - cron: '20 3,9,15,21 * * *'
+    # Distributed off the hour rather than starting a long publisher on a clock guess.
+    - cron: '12,32,52 * * * *'
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish reviewed AIFS maps if the host policy is installed
+        description: Publish only a new, jointly available AIFS cycle
         type: boolean
         default: true
   push:
     branches: [main]
-    paths: [.github/workflows/aifs-reviewed-production.yml]
+    paths: [.github/workflows/aifs-reviewed-production.yml, production_aifs_gate.py, test_production_aifs_gate.py]
 permissions:
   contents: read
-  actions: read
-  id-token: write
+concurrency:
+  group: metstat-aifs-source-scheduler
+  cancel-in-progress: false
 jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      ready: ${{ steps.source.outputs.ready }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest test_production_aifs_gate -v
+      - name: Check exact-cycle source and current published catalog
+        id: source
+        run: python production_aifs_gate.py
   reviewed:
+    needs: gate
+    if: ${{ (needs.gate.outputs.ready == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish))) || (github.event_name == 'workflow_dispatch' && !inputs.publish) }}
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
     uses: monsoonrain83-hub/metstat-nwp/.github/workflows/aifs-reviewed-worker.yml@213596c5cf234f362dcf5698401763955ed5a97d
     with:
       publish: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish) }}
