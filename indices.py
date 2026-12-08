@@ -22,6 +22,7 @@ plt.rcParams['axes.unicode_minus'] = True
 
 PSL = 'https://psl.noaa.gov/data/correlation/'
 # id: (نام فارسی, نام انگلیسی, گروه, واحد, نوع نمودار, [آدرس‌ها به ترتیب اولویت], آستانه‌ها)
+NCEI_PDO = 'https://www.ncei.noaa.gov/pub/data/cmb/ersst/v5/index/ersst.v5.pdo.dat'
 NCEI_AMO = 'https://www.ncei.noaa.gov/pub/data/cmb/ersst/v5/index/ersst.v5.amo.dat'
 
 def parse_ym(text):
@@ -59,7 +60,8 @@ IDX = {
  'wp':     ('WP اقیانوس آرام غربی', 'West Pacific pattern (WP)', 'Atmosphere', '', 'bar', [PSL + 'wp.data'], (1.0, -1.0)),
  'scand':  ('SCAND اسکاندیناوی', 'Scandinavia pattern', 'Atmosphere', '', 'bar', [PSL + 'scand.data', PSL + 'scand.long.data'], (1.0, -1.0)),
  'dmi':    ('DMI / IOD دوقطبی اقیانوس هند', 'Dipole Mode Index (IOD/DMI)', 'Indian Ocean', '°C', 'bar', ['https://psl.noaa.gov/gcos_wgsp/Timeseries/Data/dmi.had.long.data', PSL + 'dmi.data'], (0.4, -0.4)),
- 'pdo':    ('PDO نوسان دههای اقیانوس آرام', 'Pacific Decadal Oscillation (PDO)', 'Ocean', '', 'bar', [PSL + 'pdo.data', 'https://www.ncei.noaa.gov/pub/data/cmb/ersst/v5/index/ersst.v5.pdo.dat'], (0.0,)),
+ 'pdo':    ('PDO نوسان دهه‌ای اقیانوس آرام (سری PSL)', 'Pacific Decadal Oscillation (PDO) — NOAA PSL series', 'Ocean', '', 'bar', [PSL + 'pdo.data'], (0.0,)),
+ 'pdo_ncei': ('PDO نوسان دهه‌ای اقیانوس آرام (NCEI، ERSSTv5)', 'Pacific Decadal Oscillation — NOAA NCEI ERSSTv5', 'Ocean', '', 'bar', [NCEI_PDO], (0.0,)),
  'amo':    ('AMO نوسان چندده‌ای اطلس', 'Atlantic Multidecadal Oscillation (AMO)', 'Ocean', '°C', 'bar', [PSL + 'amon.us.data'], (0.0,)),
  'amo_ncei': ('AMO رسمی NCEI (SST اطلس ۰–۶۰°N، ERSSTv5، بدون حذف روند)', 'AMO — NOAA NCEI (ERSSTv5, North Atlantic 0–60N SSTA, not detrended)', 'Ocean', '°C', 'bar', [NCEI_AMO], (0.0,)),
  'amo_ncei_dt': ('AMO NCEI بدون روند (حذف روند خطی)', 'AMO — NCEI ERSSTv5, linearly detrended', 'Ocean', '°C', 'bar', [NCEI_AMO], (0.0,)),
