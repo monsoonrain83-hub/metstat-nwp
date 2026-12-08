@@ -35,23 +35,21 @@ jobs:
       - name: Check exact-cycle source and current published catalog
         id: source
         run: python production_aifs_gate.py
-  # A single guarded catch-up for the already reviewed 8 Dec 00Z source.
-  # Ordinary pushes remain read-only and the existing pinned worker and host policy still authorize release.
   reviewed:
     needs: gate
-    if: ${{ (needs.gate.outputs.ready == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish verified AIFS 2026120800 once' && needs.gate.outputs.cycle == '2026120800'))) || (github.event_name == 'workflow_dispatch' && !inputs.publish) }}
+    if: ${{ (needs.gate.outputs.ready == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish))) || (github.event_name == 'workflow_dispatch' && !inputs.publish) }}
     permissions:
       contents: read
       actions: read
       id-token: write
     uses: monsoonrain83-hub/metstat-nwp/.github/workflows/aifs-reviewed-worker.yml@213596c5cf234f362dcf5698401763955ed5a97d
     with:
-      publish: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish verified AIFS 2026120800 once' && needs.gate.outputs.cycle == '2026120800') }}
+      publish: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish) }}
     secrets:
       MX_KEY: ${{ secrets.MX_KEY }}
   verify-publication:
     needs: [gate, reviewed]
-    if: ${{ always() && !cancelled() && needs.gate.outputs.ready == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish verified AIFS 2026120800 once' && needs.gate.outputs.cycle == '2026120800')) }}
+    if: ${{ always() && !cancelled() && needs.gate.outputs.ready == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish)) }}
     permissions:
       contents: read
     runs-on: ubuntu-latest
