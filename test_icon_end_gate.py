@@ -35,3 +35,24 @@ class Gate(unittest.TestCase):
         self.assertFalse(self.gate(("me",))[0])
     def test_broken_response(self):
         self.assertFalse(self.gate(get=lambda *_a,**_kw:io.BytesIO(b"502"))[0])
+
+class GfsGate(unittest.TestCase):
+    def setUp(self):
+        self.run="2026120800"; self.doc=manifest(self.run);dt=datetime.strptime(self.run,"%Y%m%d%H")
+        self.doc["models"]["gfs"]={"run":self.run,"status":"complete"}
+        self.doc["items"] += [dict(m="gfs",r=r,p="pacc",s=t,v=(dt+timedelta(hours=t)).strftime("%Y%m%d%H"))
+                              for r in REGIONS for t in range(6,385,6)]
+    def gate(self,model="gfs"):
+        from icon_end_gate import inspect_pacc_completion
+        return inspect_pacc_completion("https://example.test/online",model,self.run,REGIONS,
+                     get=lambda req,timeout:io.BytesIO(json.dumps(self.doc).encode()))
+    def test_full(self): self.assertTrue(self.gate()[0])
+    def test_last_48h_not_uploaded(self):
+        self.doc["items"]=[q for q in self.doc["items"] if not (q["m"]=="gfs" and q["s"]>336)]
+        self.assertIn("342…384h (8 missing)",self.gate()[1])
+        self.assertFalse(self.gate()[0])
+    def test_icon_rows_do_not_fill_gfs_gaps(self):
+        self.doc["items"]=[q for q in self.doc["items"] if not (q["m"]=="gfs" and q["s"]==72)]
+        self.assertFalse(self.gate()[0])
+    def test_unknown_model_does_not_open(self):
+        self.assertFalse(self.gate("gem")[0])
