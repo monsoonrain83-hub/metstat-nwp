@@ -1,0 +1,32 @@
+{
+  "status": "passed",
+  "at": "2026-12-08T15:09:18.977941+00:00",
+  "checks": {
+    "stale_rejected_without_any_state_or_map_write": true,
+    "manual_key_and_exact_plan_mandatory": true,
+    "arpegew": {
+      "maps": 93,
+      "batches": 12,
+      "horizon": 102,
+      "verified_atomic": true,
+      "previous_restored": "2026120406",
+      "auth_unchanged": true
+    },
+    "aifsw": {
+      "maps": 227,
+      "batches": 27,
+      "horizon": 360,
+      "verified_atomic": true,
+      "previous_restored": "2026120718",
+      "auth_unchanged": true
+    },
+    "aigfsw": {
+      "maps": 267,
+      "batches": 31,
+      "horizon": 384,
+      "verified_atomic": true,
+      "previous_restored": "2026120406",
+      "auth_unchanged": true
+    }
+  }
+}
