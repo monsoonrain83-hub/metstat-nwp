@@ -1,0 +1,61 @@
+--- a/online/nwp_upload.php
++++ b/online/nwp_upload.php
+@@ -143,14 +143,15 @@
+ if (($_SERVER['REQUEST_METHOD']??'')!=='POST') { header('Allow: POST'); jout(['error'=>'POST only'],405); }
+ $a=$_GET['a']??'';
+ $worldRoute=defined('METSTAT_WORLD_RELEASE_ROUTE') && METSTAT_WORLD_RELEASE_ROUTE===true;
+-if ($worldRoute && !in_array($a,['ping','worldrelease'],true)) jout(['error'=>'bad action'],400);
++if ($a==='worldreviewedfull' && !$worldRoute) jout(['error'=>'bad action'],400);
++if ($worldRoute && !in_array($a,['ping','worldrelease','worldreviewedfull'],true)) jout(['error'=>'bad action'],400);
+ if ($worldRoute || $a==='worldrelease') {
+     if (isset($_GET['key']) || isset($_POST['key']) || !isset($_SERVER['HTTP_X_UPLOAD_KEY'])) jout(['error'=>'release requires header authentication'],403);
+ }
+ $C=jload("$DIR/mx_config.json",null); if (!$C) jout(['error'=>'config'],500);
+ $KEY=$C['upload_key']??null; $given=$_SERVER['HTTP_X_UPLOAD_KEY'] ?? $_POST['key'] ?? $_GET['key'] ?? '';
+ if (!is_string($KEY)||$KEY===''||$KEY==='CHANGE-ME'||!is_string($given)||!hash_equals($KEY,$given)) jout(['error'=>'forbidden'],403);
+-if (!is_string($a)||!in_array($a,['ping','diag','clim','cmipput','sndput','geoput','gpccput','onsetput','idxput','idxend','gridput','gridend','sfput','rrput','rrend','begin','put','putm','sync','end','worldput','worldsync','worldbatch','worldrelease'],true)) jout(['error'=>'bad action'],400);
++if (!is_string($a)||!in_array($a,['ping','diag','clim','cmipput','sndput','geoput','gpccput','onsetput','idxput','idxend','gridput','gridend','sfput','rrput','rrend','begin','put','putm','sync','end','worldput','worldsync','worldbatch','worldrelease','worldreviewedfull'],true)) jout(['error'=>'bad action'],400);
+ foreach ([$_GET,$_POST] as $fields) foreach ($fields as $value) if (!is_string($value)) jout(['error'=>'bad field'],400);
+ 
+ $GLOBALS['ms14_authorized']=true;
+@@ -184,8 +185,8 @@
+     return null;
+ }
+ if ($worldRoute || $a==='worldrelease') { define('METSTAT_WORLD_POLICY_INTERNAL',true); require_once __DIR__.'/nwp_world_policy.php'; }
+-if ($worldRoute && $a==='ping') jout(['ok'=>true,'caps'=>array_merge(['worldrelease-v2'],function_exists('openssl_verify')&&(function_exists('curl_init')||filter_var(ini_get('allow_url_fopen'),FILTER_VALIDATE_BOOLEAN))?['worldrelease-oidc-v1']:[]),'legacy_baseline_verified'=>true,'release_requires_approval'=>true,'catalog_engine'=>'shared-nwp-v1']);
+-if ($a==='worldrelease') ms_world_release();
++if ($worldRoute && $a==='ping') jout(['ok'=>true,'caps'=>array_merge(['worldrelease-v2','worldreviewedfull-v1'],function_exists('openssl_verify')&&(function_exists('curl_init')||filter_var(ini_get('allow_url_fopen'),FILTER_VALIDATE_BOOLEAN))?['worldrelease-oidc-v1']:[]),'legacy_baseline_verified'=>true,'release_requires_approval'=>true,'catalog_engine'=>'shared-nwp-v1']);
++if ($a==='worldrelease' || $a==='worldreviewedfull') ms_world_release($a==='worldreviewedfull');
+ if ($a === 'ping') jout(['ok' => true, 'v' => 'r119', 'patch' => 'P0-01'] + caps());
+ if ($a === 'diag') {                       // r119: تشخیص هاست (با کلید): حافظه، فضای دیسک، آخرین خطای مرگبار، ۱۵ خط آخر لاگ
+     $tail = []; $lf = "$DATA/fetch.log"; ms14_path($lf);
+@@ -559,9 +560,10 @@
+     return ms_world_reviewed_full_horizon($model)!==null && ($state['verified_full_world_rain']??false)===true;
+ }
+ 
+-function ms_world_release(): void {
++function ms_world_release(bool $reviewedOnly=false): void {
+     global $C,$NWP;
+ $model=$_POST['model']??''; $run=$_POST['run']??'';
++if ($reviewedOnly && (ms_world_reviewed_full_horizon((string)$model)===null || isset($_POST['review']) || isset($_POST['oidc']))) jout(['error'=>'full release scope'],400);
+ if (!in_array($model,['aifsw','aigfsw','arpegew','jmag'],true)||!ms14_run($run)) jout(['error'=>'release model or run'],400);
+ $approval=ms_wp_approval($C,$model,$run);
+ if (!is_array($approval)||($approval['approved']??null)!==true||($approval['run']??null)!==$run) jout(['error'=>'release not approved'],409);
+@@ -589,10 +591,14 @@
+ // Non-JMA plans are explicit, private, and manual. The existing OIDC policy
+ // remains exactly as it was; a short automated run cannot displace a new
+ // full-cycle release once the live state carries an independently checked stamp.
+-if ($model==='jmag' || (ms_world_reviewed_full_horizon($model)!==null &&
+-    !isset($_POST['review']) && !isset($_POST['oidc']))) {
++if ($model==='jmag' || $reviewedOnly) {
+     $atomic=$C['world_atomic_rollovers_v1'][$model][$run]??null;
+-}
++} elseif (ms_world_reviewed_full_horizon($model)!==null &&
++          !isset($_POST['review']) && !isset($_POST['oidc']) &&
++          isset($C['world_atomic_rollovers_v1'][$model][$run])) {
++    jout(['error'=>'reviewed full cycle requires dedicated action'],409);
++}
++if ($reviewedOnly && $atomic===null) jout(['error'=>'exact reviewed full plan required'],409);
+ if ($model==='jmag' && $S['run']!==$run && $atomic===null)
+     jout(['error'=>'new JMA cycle requires reviewed atomic release'],409);
+ if ($atomic===null && ms_world_has_full_review($model,$S))
