@@ -48,3 +48,35 @@ same-cycle parameters, test exact live palette and Iran-only terrain bounds,
 and stage a complete, hash-matched set with single-step promotion and the
 current run available as predecessor. A standalone HTML preview is not a
 publication result.
+
+
+## Later verification: December 8, 2026 at 12:08 UTC
+
+The above handoff described the pre-publication snapshot. The 00Z cycle was
+subsequently published through a separate, authenticated reviewed release path,
+not through either raw preview command. The official catalogue lists 156 JMA
+images for December 8 00Z. All 156 decoded at their recorded hashes; the December
+4 predecessor still has 17 listed images. The global precipitation and surface
+temperature fields were terrain-adjusted on the native half-degree grid in Iran.
+
+The main site's Fars zoom still lacked the matching high-resolution Iran
+display raster for that cycle. A separate set of 149 precipitation and surface
+temperature overlays was built from the verified numerical fields and DEM.
+Local mobile and desktop regressions verified the overlay in Fars and Iran;
+the tested world view is byte-identical. This is NOT a receipt for installation
+of the regional overlays on the live host. The native input remains 0.5 degrees.
+
+### Inspect a later run without release permissions
+
+```sh
+python -m unittest -q test_jma_schedule_guard
+python jma_schedule_guard.py --metadata LATEST_JSON --catalog CATALOG_JSON --lock PRIVATE_LOCK
+```
+
+The guard discards older/current cycles and verifies complete exact 6-hour
+boundaries (264 h at 00/12, 132 h at 06/18) plus the required variables. A
+`stage_exact_cycle` decision admits independent checks only. It never calls
+a writer, replaces the live run, or activates a schedule. Final publication
+requires verified data, Iran overlay coverage, permission, and the atomic
+release path. On the real 12:20 UTC metadata and public catalogue this reported
+`no_new_cycle`.
