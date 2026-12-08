@@ -80,3 +80,16 @@ a writer, replaces the live run, or activates a schedule. Final publication
 requires verified data, Iran overlay coverage, permission, and the atomic
 release path. On the real 12:20 UTC metadata and public catalogue this reported
 `no_new_cycle`.
+
+
+## Regional display deployed: December 8, 2026 at 12:31 UTC
+
+The exact-run JMA `2026120800` Iran layer is now active on the existing
+[MetStat models page](https://wtafkik.ir/monitoring-forecast/weather-models/online-maps).
+The scoped deployment verified the existing page checksum and contained 149
+terrain-adjusted Iran rainfall/temperature display assets. An independent
+HTTPS check matched every asset's checksum and confirmed the public catalogue
+still had 156 world entries for the same run, retaining the prior run. The
+actual Fars cumulative precipitation +264 hour view showed the regional
+terrain layer in the browser. The native grid is still 0.5 degrees; this
+installation does not enable recurring publication for later cycles.
