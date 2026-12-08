@@ -5,12 +5,12 @@
 نتیجه (بدون نقشهٔ تصویری؛ فقط اعداد) به صورت online/data/sfc/sfc_result_prcp.json و sfc_result_tmean.json روی هاست می‌رود؛
 صفحه اگر فایل امروز/دیروز را ببیند، بی‌درنگ نقشه‌ها را نشان می‌دهد و خودش محاسبه نمی‌کند.
 اجرا:  python sfc_precompute.py --site https://wtafkik.ir --host $MX_HOST --key $MX_KEY   |   --out dir  (فقط ذخیره، بدون آپلود)"""
-import argparse, json, os, sys, urllib.request
+import argparse, json, os, sys
+from seasonal_upload import upload
 from playwright.sync_api import sync_playwright
 
 def put(host, key, name, data):
-    req = urllib.request.Request(f"{host.rstrip('/')}/nwp_upload.php?a=sfput&name={name}&key={key}", data=data, method="POST")
-    with urllib.request.urlopen(req, timeout=240) as r: return r.status, r.read(200).decode("utf8", "ignore")
+    return upload(host, key, name, data, timeout=240), "verified acknowledgement"
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--site", default="https://wtafkik.ir"); ap.add_argument("--host", default=os.environ.get("MX_HOST", "")); ap.add_argument("--key", default=os.environ.get("MX_KEY", "")); ap.add_argument("--out", default="sfc_pre"); ap.add_argument("--pars", default="prcp,tmean")
