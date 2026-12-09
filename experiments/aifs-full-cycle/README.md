@@ -35,3 +35,20 @@ finer-resolution ECMWF forecast.
 Source: [ECMWF Open Data, CC BY 4.0](https://www.ecmwf.int/en/forecasts/datasets/open-data).
 Attribution in product: ECMWF Open Data. Modified by MetStat for Iran-only
 terrain effects; render-only palettes do not modify numerical fields.
+
+## Verify an authorized rollout without writing
+
+After activation via the separately approved publisher, check the complete
+active forecast and the immediately previous run. Pass the exact review ZIP
+rather than inferring success from a run label or the first available images.
+
+```sh
+python verify_public_release.py /path/to/AIFS-REVIEW-ONLY.zip YYYYMMDDHH PREVIOUS_YYYYMMDDHH
+python -m unittest test_verify_public_release -v
+```
+
+The verifier accepts only the exact active cycle, a retained complete previous
+cycle, every reviewed global WebP, and each matching Iran correction asset.
+It streams bounded public reads with four workers, rechecks the active
+catalogue after reading the images, and exits nonzero on a partial or stale run.
+It has no credentials, writes no site data and cannot activate the release.
