@@ -17,6 +17,7 @@ JP='https://openmeteo.s3.amazonaws.com/data_spatial/jma_gsm/latest.json'
 CY_FMT='%Y%m%d%H'
 PRODUCTS={'p6':6,'p24':24,'pacc':6}
 FR_WINDOWS=('000H024H','025H048H','049H072H','073H102H')
+FR_PRODUCTS=('SP1','IP1')
 ALL=('arpegew','aifsw','aigfsw','jmag')
 MIN_AGE=timedelta(hours=2)
 MAX_AGE=timedelta(hours=30)
@@ -101,22 +102,24 @@ def error(label: str, exc: Exception) -> Probe:
         return Probe(label,'not_available' if exc.code==404 else 'unverified',f'HTTP {exc.code}')
     return Probe(label,'unverified',type(exc).__name__)
 
-def fr_url(t: datetime,window: str) -> str:
+def fr_url(t: datetime,window: str,product: str='SP1') -> str:
     ts=t.strftime('%Y-%m-%dT%H:00:00Z')
-    return f'{FR}/{ts}/arpege/025/SP1/arpege__025__SP1__{window}__{ts}.grib2'
+    return f'{FR}/{ts}/arpege/025/{product}/arpege__025__{product}__{window}__{ts}.grib2'
 
 def france(t: datetime) -> list:
-    def check(window):
+    def check(pair):
+        product,window=pair
+        label=f'{product} {window}'
         try:
-            _,h=fetch(fr_url(t,window),method='HEAD',limit=0)
+            _,h=fetch(fr_url(t,window,product),method='HEAD',limit=0)
             n=int(next((v for k,v in h.items() if k.lower()=='content-length'),'0'))
             if n<1000000:
-                return Probe(window,'unverified','object too short')
-            return Probe(window,'ready',f'{n} bytes')
+                return Probe(label,'unverified','object too short')
+            return Probe(label,'ready',f'{n} bytes; requires native field validation')
         except (OSError,URLError,ValueError) as e:
-            return error(window,e)
+            return error(label,e)
     with ThreadPoolExecutor(max_workers=4) as p:
-        return list(p.map(check,FR_WINDOWS))
+        return list(p.map(check,((q,h) for q in FR_PRODUCTS for h in FR_WINDOWS)))
 
 def aifs_url(t: datetime,h: int) -> str:
     return f'{EC}/{t:%Y%m%d}/{t:%H}z/aifs-single/0p25/oper/{t:%Y%m%d%H}0000-{h}h-oper-fc.index'
@@ -149,19 +152,35 @@ def indexed(m: str,t: datetime) -> list:
     with ThreadPoolExecutor(max_workers=8) as p:
         return list(p.map(check,range(6,end(m,t),6)))+[terminal]
 
-def japan(t: datetime) -> list:
-    lab='JMA exact cycle grid metadata'
+def japan_candidates(candidates: list[datetime]) -> list[tuple[datetime,list[Probe]]]:
+    """A moving provider pointer must be read once, then matched exactly.
+
+    A completed run can remain current at the provider past two nominal
+    slots; walking only the two newest clock slots loses that usable run.
+    An older, unrelated pointer or incomplete data may never authorize it.
+    """
+    if not candidates:
+        return []
+    label='JMA exact cycle grid metadata'
     try:
-        raw,_=fetch(JP,limit=160000); a=decode(raw)
-        validated=iso(a['reference_time'])==t and a.get('completed') is True
+        raw,_=fetch(JP,limit=160000)
+        a=decode(raw)
+        if not isinstance(a,dict):
+            raise ValueError('source metadata must be an object')
+        t=iso(a['reference_time'])
+        if t not in candidates:
+            return [(candidates[0],[Probe(label,'not_available','provider run is not an eligible cycle')])]
         times=a.get('valid_times')
-        if not validated or not isinstance(times,list) or len(times)>512:
-            return [Probe(lab,'not_available','target cycle not declared complete')]
+        if a.get('completed') is not True or not isinstance(times,list) or len(times)>512:
+            return [(t,[Probe(label,'not_available','target cycle not declared complete')])]
         slots={iso(q) for q in times}
         required={t+timedelta(hours=h) for h in range(0,end('jmag',t)+1,6)}
-        return [Probe(lab,'ready','all exact time slots; GRIB content still needs validation',sha256(raw).hexdigest())] if len(slots)==len(times) and required<=slots else [Probe(lab,'not_available','one or more required time slots are absent')]
-    except (OSError,URLError,ValueError,KeyError) as e:
-        return [error(lab,e)]
+        status='ready' if len(slots)==len(times) and required<=slots else 'not_available'
+        detail=('all exact time slots; GRIB content still needs validation' if status=='ready'
+                else 'one or more required time slots are absent')
+        return [(t,[Probe(label,status,detail,sha256(raw).hexdigest())])]
+    except (OSError,URLError,ValueError,TypeError,AttributeError,KeyError) as e:
+        return [(candidates[0],[error(label,e)])]
 
 def cycle_candidates(now: datetime,existing: str|None) -> list:
     rounded=now.replace(minute=0,second=0,microsecond=0)
@@ -181,9 +200,14 @@ def findings(cat: dict, now: datetime, args: dict) -> dict:
             t=parse(args['cycle'])
             candidates=[t] if t in candidates else []
         checked=[]; available=None
-        # At most two due cycles per invocation; older stale cycles are not rendered.
-        for t in candidates[:2]:
-            probes={'arpegew':france,'jmag':japan}.get(m,lambda t:indexed(m,t))(t)
+        # Indexed providers stay bounded to two candidate cycles. JMA uses
+        # one read of its latest pointer and checks the actual eligible run.
+        if m=='jmag':
+            trials=japan_candidates(candidates)
+        else:
+            probe=france if m=='arpegew' else lambda t:indexed(m,t)
+            trials=((t,probe(t)) for t in candidates[:2])
+        for t,probes in trials:
             status='ready_for_native_validation' if probes and all(p.status=='ready' for p in probes) else ('source_unverified' if any(p.status=='unverified' for p in probes) else 'waiting_on_provider')
             checked.append({'run':stamp(t),'horizon':end(m,t),'status':status,'checks':[vars(p) for p in probes]})
             if status=='ready_for_native_validation':
