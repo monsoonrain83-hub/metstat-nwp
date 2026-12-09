@@ -10,9 +10,11 @@ from zipfile import ZipFile, ZIP_STORED
 from contract import classify, cycle, evidence, LEADS, PUBLISH_ROWS
 from datetime import timedelta
 
-AUXILIARY = ({('p48',h) for h in range(48,361,24)} |
-             {('p120',h) for h in range(120,361,24)} |
-             {('t2m',h) for h in (0,6,12,18,*range(24,361,24))})
+from render import long_window_slots
+
+def auxiliary(run):
+    return ({(p,h) for p,n in [('p48',48),('p120',120)] for h in long_window_slots(run,360,n)} |
+            {('t2m',h) for h in (0,6,12,18,*range(24,361,24))})
 HEIGHTS = {('z500h',h) for h in (0,6,24,120,240,360)}
 
 def sha(raw):
@@ -32,12 +34,15 @@ def image(raster,digest,wanted):
     return b
 
 def assemble(render,z500,catalog,out):
-    t, rows = evidence(render,required=PUBLISH_ROWS|AUXILIARY)
+    cv=json.loads((render/'evidence.json').read_bytes())
+    tt=cycle(cv['run'])
+    required=PUBLISH_ROWS|auxiliary(tt)
+    t, rows = evidence(render,required=required)
+    if set(rows)!=required:raise ValueError('unexpected product or valid time in release inventory')
     key=t.strftime('%Y%m%d%H')
     live=catalog['models']['aifsw']['run']
     if cycle(live)>=t or classify(catalog,t,rows)!='candidate_new_cycle_needs_review':
         raise ValueError('current site already has same or newer run')
-    cv=json.loads((render/'evidence.json').read_bytes())
     hz=json.loads((z500/'evidence.json').read_bytes())
     if (hz.get('run'),hz.get('model'),hz.get('source_domain'),hz.get('grid'),hz.get('local_review_only'),hz.get('published'),hz.get('publish_attempted'))!=(
         key,'aifsw','ecmwf_aifs025_single',cv['grid'],True,False,False):
@@ -65,7 +70,9 @@ def assemble(render,z500,catalog,out):
     if zkeys != HEIGHTS:
         raise ValueError('incomplete absolute geopotential inventory')
     current=Counter(p for p,_ in rows.keys()|zkeys)
-    if any(current[p]<n for p,n in previous.items()):
+    live_required=Counter(p for p,_ in PUBLISH_ROWS|auxiliary(cycle(live))|HEIGHTS)
+    if any(current[p] < n and (p not in ('p48','p120') or not current[p]
+           or n != live_required[p]) for p,n in previous.items()):
         raise ValueError('candidate would remove an available live product')
     plan={
         'model':'aifsw','run':key,'catalog_run_seen':live,'catalog_checked':catalog['updated'],
