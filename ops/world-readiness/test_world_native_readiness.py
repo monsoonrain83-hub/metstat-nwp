@@ -81,6 +81,32 @@ class WorldReadiness(unittest.TestCase):
         self.assertEqual(x['checks'][0]['run'],'2026120812')
         self.assertFalse(result['published'])
 
+    def test_jma_short_available_cycle_does_not_replace_verified_long_live_cycle(self):
+        live=w.parse('2026120800')
+        short=w.parse('2026120818')
+        now=w.parse('2026120900')+timedelta(hours=5)
+        probe=self.jma_latest(short)
+        with patch.object(w,'fetch',return_value=(probe,{})):
+            x=w.findings(catalog('jmag',live),now,{'models':['jmag']})['models']['jmag']
+        self.assertEqual(x['public']['horizon'],264)
+        self.assertEqual(x['checks'][0]['horizon'],132)
+        self.assertEqual(x['checks'][0]['status'],'ready_for_native_validation')
+        self.assertEqual(x['decision'],'preserve_longer_public_forecast')
+        self.assertIsNone(x['candidate'])
+
+    def test_jma_short_cycle_is_eligible_with_no_complete_long_live_cycle(self):
+        live=w.parse('2026120800')
+        short=w.parse('2026120818')
+        now=w.parse('2026120900')+timedelta(hours=5)
+        incomplete=catalog('jmag',live); incomplete['items'].pop()
+        short_live=catalog('jmag',w.parse('2026120806'))
+        with patch.object(w,'fetch',return_value=(self.jma_latest(short),{})):
+            for data in (incomplete,short_live):
+                with self.subTest(data=w.host_state(data,'jmag')):
+                    x=w.findings(data,now,{'models':['jmag']})['models']['jmag']
+                    self.assertEqual(x['decision'],'prepare_candidate_only')
+                    self.assertEqual(x['candidate'],'2026120818')
+
     def test_jma_does_not_relabel_older_pointer_as_requested_cycle(self):
         live=w.parse('2026120800')
         with patch.object(w,'fetch',return_value=(self.jma_latest(w.parse('2026120812')),{})):
