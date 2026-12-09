@@ -47,11 +47,55 @@ class WorldReadiness(unittest.TestCase):
         self.assertEqual(a['decision'],'keep_live_forecast')
         self.assertEqual(a['public']['run'],'2026120806')
         self.assertEqual(a['checks'][0]['checks'][-1]['status'],'not_available')
-    def test_all_four_provider_windows_only_prepare(self):
-        with patch.object(w,'fetch',return_value=(b'',{'Content-Length':'23001230'})):
+    def test_all_eight_france_source_objects_only_prepare(self):
+        with patch.object(w,'fetch',return_value=(b'',{'Content-Length':'23001230'})) as fetch:
             result=w.findings(catalog(),w.parse('2026120812')+timedelta(hours=3),{'models':['arpegew'],'cycle':'2026120812'})
+        self.assertEqual(fetch.call_count,8)
         self.assertEqual(result['models']['arpegew']['candidate'],'2026120812')
         self.assertFalse(result['published'])
+    def test_france_surface_ready_but_missing_pressure_tail_is_not_ready(self):
+        def source(url,method,limit):
+            if '/IP1/' in url and '073H102H' in url:
+                raise HTTPError(url,404,'not available',{},None)
+            return b'',{'Content-Length':'23001230'}
+        with patch.object(w,'fetch',side_effect=source):
+            entry=w.findings(catalog(),w.parse('2026120812')+timedelta(hours=3),
+                             {'models':['arpegew'],'cycle':'2026120812'})['models']['arpegew']
+        self.assertIsNone(entry['candidate'])
+        self.assertEqual(entry['checks'][0]['checks'][-1]['label'],'IP1 073H102H')
+
+    def jma_latest(self,run,completed=True,drop_tail=False):
+        times=[(run+timedelta(hours=h)).isoformat() for h in range(0,w.end('jmag',run)+1,6)]
+        if drop_tail:times.pop()
+        return json.dumps({'reference_time':run.isoformat(),'completed':completed,'valid_times':times}).encode()
+
+    def test_jma_reads_eligible_ready_provider_run_past_two_clock_slots(self):
+        live=w.parse('2026120800')
+        delayed=w.parse('2026120812')
+        now=w.parse('2026120900')+timedelta(hours=5)
+        with patch.object(w,'fetch',return_value=(self.jma_latest(delayed),{})) as get:
+            result=w.findings(catalog('jmag',live),now,{'models':['jmag']})
+        x=result['models']['jmag']
+        get.assert_called_once()
+        self.assertEqual(x['candidate'],'2026120812')
+        self.assertEqual(x['checks'][0]['run'],'2026120812')
+        self.assertFalse(result['published'])
+
+    def test_jma_does_not_relabel_older_pointer_as_requested_cycle(self):
+        live=w.parse('2026120800')
+        with patch.object(w,'fetch',return_value=(self.jma_latest(w.parse('2026120812')),{})):
+            entry=w.findings(catalog('jmag',live),w.parse('2026120900')+timedelta(hours=5),
+                             {'models':['jmag'],'cycle':'2026120818'})['models']['jmag']
+        self.assertIsNone(entry['candidate'])
+
+    def test_jma_rejects_missing_terminal_and_does_not_republish_live(self):
+        delayed=w.parse('2026120812')
+        now=w.parse('2026120900')+timedelta(hours=5)
+        for live,raw in ((w.parse('2026120800'),self.jma_latest(delayed,drop_tail=True)),
+                         (delayed,self.jma_latest(delayed))):
+            with self.subTest(live=live),patch.object(w,'fetch',return_value=(raw,{})):
+                self.assertIsNone(w.findings(catalog('jmag',live),now,{'models':['jmag']})['models']['jmag']['candidate'])
+
     def test_ecmwf_exact_native_index_entry(self):
         a={'date':'20261208','time':'0600','param':'tp','step':'360','_offset':0,'_length':1234}
         self.assertTrue(w.aifs_record(json.dumps(a).encode(),R,360))
