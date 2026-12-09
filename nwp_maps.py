@@ -476,15 +476,28 @@ def decode_flat(raw):
     ec = _ec(); g = ec.codes_new_from_message(raw)
     try: return np.asarray(ec.codes_get_values(g), np.float32)
     finally: ec.codes_release(g)
-def decode_regular(raw):
+def decode_regular(raw, *, expected_gem_precip=None):
     """پیام GRIB2 شبکهٔ طول-عرض منظم → (آرایه با عرض صعودی از جنوب و طول -180..180، واحد)."""
     ec = _ec(); g = ec.codes_new_from_message(raw)
     try:
+        if expected_gem_precip is not None:
+            run, step = expected_gem_precip
+            k = lambda name: ec.codes_get(g, name)
+            # GRIB 4.2-0-1-8 is total precipitation (kg/m² == mm water).
+            # Some Canadian files use an old table and ecCodes calls the units “unknown”.
+            if (k('discipline'), k('parameterCategory'), k('parameterNumber')) != (0, 1, 8) or (
+                k('typeOfFirstFixedSurface'), k('stepType'), k('stepUnits'), k('startStep'), k('endStep')
+            ) != ('sfc', 'accum', 1, 0, step) or (
+                k('dataDate'), k('dataTime')
+            ) != (int(run.strftime('%Y%m%d')), int(run.strftime('%H%M'))):
+                raise ValueError('unexpected GEM accumulation metadata')
         ni, nj = int(ec.codes_get(g, 'Ni')), int(ec.codes_get(g, 'Nj')); v = np.asarray(ec.codes_get_values(g), np.float32).reshape(nj, ni)
         la1 = ec.codes_get(g, 'latitudeOfFirstGridPointInDegrees'); la2 = ec.codes_get(g, 'latitudeOfLastGridPointInDegrees')
         lo1 = ec.codes_get(g, 'longitudeOfFirstGridPointInDegrees'); di = ec.codes_get(g, 'iDirectionIncrementInDegrees')
-        try: un = str(ec.codes_get(g, 'units'))
-        except Exception: un = ''
+        if expected_gem_precip is not None: un = 'kg m-2'
+        else:
+            try: un = str(ec.codes_get(g, 'units'))
+            except Exception: un = ''
     finally: ec.codes_release(g)
     if la1 > la2: v = v[::-1]
     lon = ((lo1 + np.arange(ni) * di + 180.0) % 360.0) - 180.0
@@ -725,9 +738,10 @@ class DwdV1Source(DwdIconSource):
 class MscGemSource(OfficialBase):
     """GEM GDPS (MSC Datamart: dd.weather.gc.ca/{تاریخ}/WXO-DD/model_gdps/15km/{HH}/{hhh}/…) شبکهٔ منظم ۰٫۱۵°."""
     ROOT = 'https://dd.weather.gc.ca/'
+    PRECIP_ACCUM = 'Precip-Accum_Sfc'  # Native GDPS total since forecast initialization; not rolling 1/3/6-hour totals.
     PAT = {'temperature_2m': r'^AirTemp_AGL-2m$', 'relative_humidity_2m': r'^RelativeHumidity_AGL-2m$', 'pressure_msl': r'^(Pressure_MSL|PressureMSL|MeanSeaLevelPressure|Pressure_MeanSeaLevel)$',
            'wind_u_component_10m': r'^WindU_AGL-10m$', 'wind_v_component_10m': r'^WindV_AGL-10m$', 'wind_gusts_10m': r'^WindGust.*AGL-10m$', 'cape': r'^CAPE_Sfc$',
-           'precipitation': r'^(Precip[^_]*Accum[^_]*|Precipitation[^_]*Accum[^_]*|PrecipAccum[^_]*|Precip-Accum[^_]*)_Sfc$', 'total_column_integrated_water_vapour': r'^PrecipitableWater_(Sfc|EAtm)$'}
+           'total_column_integrated_water_vapour': r'^PrecipitableWater_(Sfc|EAtm)$'}
     LEVELS = (1000, 925, 850, 700, 500, 300, 250, 200)
     def __init__(s, dom, fs):
         super().__init__(dom, fs); s._dir = None; s._names = {}; s._map = None
@@ -774,7 +788,9 @@ class MscGemSource(OfficialBase):
         for f in raw:
             m = re.match(r'\d{8}T\d\dZ_MSC_GDPS_(.+)_LatLon0\.15_PT\d{3}H\.grib2$', f)
             if m: nm[m.group(1)] = f
-        mp = {}
+        # ECCC lists the total precipitation grid at positive forecast leads, not at +000.
+        # Keep ordinary field discovery at +000; never select a rolling total by filename order.
+        mp = {'precipitation': s.PRECIP_ACCUM}
         for var, pat in s.PAT.items():
             hit = [n for n in nm if re.match(pat, n)]
             if hit: mp[var] = hit[0]
@@ -789,7 +805,9 @@ class MscGemSource(OfficialBase):
     def _field(s, run, step, name):
         raw = http_bytes(f'{s._dir}{step:03d}/{run:%Y%m%d}T{run.hour:02d}Z_MSC_GDPS_{name}_LatLon0.15_PT{step:03d}H.grib2')
         if raw is None: return None
-        try: v, un = decode_regular(raw)
+        try:
+            v, un = (decode_regular(raw, expected_gem_precip=(run,step)) if name == s.PRECIP_ACCUM
+                     else decode_regular(raw))
         except Exception as e: log(f'  GEM رسمی: خواندن {name} گام {step} ناموفق ({type(e).__name__}: {e})'); return None
         if v.shape != (s.ny, s.nx):
             if not s.bad: s.bad = True; log(f'  ⚠ GEM رسمی: ابعاد {v.shape} با {(s.ny, s.nx)} فرق دارد؛ منبع رسمی کنار گذاشته شد')
@@ -805,13 +823,18 @@ class MscGemSource(OfficialBase):
         def cum(step_):
             k = (run, 'tp', step_)
             if k in s._cum: return s._cum[k]
-            a = s._field(run, step_, mp['precipitation']); 
+            a = s._field(run, step_, mp['precipitation'])
             if a is not None: s._cum[k] = a
             return a
+        def rain_interval():
+            if step <= 0: return None
+            prev = s._prev_step(step)
+            if prev == 0: return cum(step)  # Cumulative since start; +000 precipitation file is absent by design.
+            return s._interval(run, step, prev, cum)
         try:
             with ThreadPoolExecutor(6) as ex:
                 futs = {n: ex.submit(s._field, run, step, mp[n]) for n in names if n in mp and n != 'precipitation'}
-                pf = ex.submit(lambda: s._interval(run, step, s._prev_step(step), cum)) if ('precipitation' in names and 'precipitation' in mp) else None
+                pf = ex.submit(rain_interval) if ('precipitation' in names and 'precipitation' in mp) else None
                 for n, f in futs.items():
                     a = f.result()
                     if a is None: continue
@@ -821,7 +844,10 @@ class MscGemSource(OfficialBase):
                         p = int(n.split('_')[-1][:-3]); lo, hi = {1000: (-500, 500), 925: (400, 1100), 850: (1000, 1800), 700: (2500, 3300), 500: (4800, 6000), 300: (8500, 9800), 250: (9500, 11000), 200: (11000, 12500)}[p]
                         mval = float(np.nanmean(a)); a = a * 10.0 if (lo <= mval * 10 <= hi and not lo <= mval <= hi) else a
                     out[n] = a
-                if pf is not None and pf.result() is not None: out['precipitation'] = pf.result()
+                interval = pf.result() if pf is not None else None
+                if interval is not None:
+                    out['precipitation'] = interval
+                    out['_cum_precip'] = cum(step)  # Preserve the official total when an earlier interval was unavailable.
         except Exception as e: log(f'  GEM رسمی: خطا در خواندن گام {step} ({type(e).__name__}: {e})')
         if 'wind_u_component_10m' in out and 'wind_v_component_10m' in out:
             u, v = out['wind_u_component_10m'], out['wind_v_component_10m']

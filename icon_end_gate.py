@@ -1,11 +1,12 @@
-"""Coverage gate for ICON and GFS model-wide 'complete' status across publisher shards."""
+"""Coverage gate for ICON, GFS and GEM model-wide 'complete' status across publisher shards."""
 from datetime import datetime,timedelta
 import json
 from urllib.request import Request,urlopen
 
 HORIZONS={"00":180,"06":120,"12":180,"18":120}
 REGIONS=("iran","fars","me")
-MODEL_HORIZONS={"icon":HORIZONS,"gfs":{cycle:384 for cycle in HORIZONS}}
+MODEL_HORIZONS={"icon":HORIZONS,"gfs":{cycle:384 for cycle in HORIZONS},"gem":{"00":240,"12":240}}
+GEM_RAIN_START={"pacc":6,"p6":6,"p24":24}
 MAX_MANIFEST=24*1024*1024
 
 def missing_pacc(catalog,run,model="icon"):
@@ -25,6 +26,23 @@ def missing_pacc(catalog,run,model="icon"):
                 seen.add((item["r"],t))
     return {r:[t for t in range(6,horizon+1,6) if (r,t) not in seen] for r in REGIONS}
 
+def missing_gem_rain(catalog: dict, run: str) -> dict[str, list[int]] | None:
+    """Require all three GEM rainfall types over the established public regions."""
+    if (catalog.get("models") or {}).get("gem",{}).get("run") != run:
+        return None
+    start = datetime.strptime(run,"%Y%m%d%H")
+    horizon = MODEL_HORIZONS["gem"][run[-2:]]
+    valid = {lead:(start+timedelta(hours=lead)).strftime("%Y%m%d%H") for lead in range(6,horizon+1,6)}
+    seen = set()
+    for row in catalog.get("items") or []:
+        p,r,t = row.get("p"),row.get("r"),row.get("s")
+        if row.get("m")!="gem" or row.get("run",run)!=run or p not in GEM_RAIN_START or r not in REGIONS:
+            continue
+        if type(t) is int and t in valid and row.get("v")==valid[t]:
+            seen.add((r,p,t))
+    return {f"{r}/{p}":[t for t in range(low,horizon+1,6) if (r,p,t) not in seen]
+            for r in REGIONS for p,low in GEM_RAIN_START.items()}
+
 def inspect_pacc_completion(host,model,run,regions,get=urlopen):
     if model not in MODEL_HORIZONS:
         return False,"unverified model horizon"
@@ -36,7 +54,8 @@ def inspect_pacc_completion(host,model,run,regions,get=urlopen):
         with get(request,timeout=12) as f: body=f.read(MAX_MANIFEST+1)
         if len(body)>MAX_MANIFEST:
             return False,"catalog response too large"
-        gaps=missing_pacc(json.loads(body),run,model)
+        catalog=json.loads(body)
+        gaps=missing_gem_rain(catalog,run) if model=="gem" else missing_pacc(catalog,run,model)
     except (ValueError,TypeError,AttributeError,KeyError,OSError):
         return False,"catalog unavailable or invalid"
     if gaps is None:
