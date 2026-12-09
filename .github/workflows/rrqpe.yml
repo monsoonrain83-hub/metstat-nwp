@@ -18,4 +18,10 @@ jobs:
       - name: install
         run: pip install numpy pillow netCDF4 opencv-python-headless requests
       - name: build rrqpe frames and upload to host
-        run: python rrqpe_ingest.py --out rrqpe_out --frames 12 --steps 6 --host "${{ secrets.MX_HOST }}" --key "${{ secrets.MX_KEY }}"
+        env:
+          MX_HOST: ${{ secrets.MX_HOST }}
+          MX_KEY: ${{ secrets.MX_KEY }}
+        run: |
+          test -n "$MX_HOST"
+          test -n "$MX_KEY"
+          python rrqpe_ingest.py --out rrqpe_out --frames 12 --steps 6 --host "$MX_HOST"

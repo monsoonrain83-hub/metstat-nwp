@@ -131,16 +131,75 @@ def nowcast(frames, steps=6):
     return r
 
 
+def publish_frames(out_dir, frames, host, key, post=None):
+    # A cancelled/partial upload must leave the last published inventory available.
+    if not frames or len({f['file'] for f in frames}) != len(frames):
+        raise RuntimeError('RRQPE manifest has no unique frame inventory')
+    if post is None:
+        import requests
+        post = requests.post
+    base = f"{host.rstrip('/')}/nwp_upload.php"
+    if not key:
+        raise RuntimeError('RRQPE upload configuration missing')
+    auth = {'X-Upload-Key': key}
+    have = set()
+    for f in frames:
+        name = f['file']
+        for _ in range(3):
+            try:
+                with open(os.path.join(out_dir, name), 'rb') as fh:
+                    r = post(base, params={'a': 'rrput'}, headers=auth, allow_redirects=False, data={'file': name},
+                             files={'png': (name, fh.read(), 'image/png')}, timeout=60)
+                if r.status_code == 403:
+                    sys.exit('کلید آپلود اشتباه است (MX_KEY)')
+                if 200 <= r.status_code < 300 and r.json().get('ok') is True:
+                    have.add(name)
+                    break
+            except Exception as exc:
+                # Exception text from a transport might contain the request URL.
+                print('upload retry', name, type(exc).__name__, file=sys.stderr)
+    if len(have) != len(frames):
+        raise RuntimeError(f'RRQPE upload incomplete ({len(have)}/{len(frames)}); kept the current manifest')
+    with open(os.path.join(out_dir, 'manifest.json'), encoding='utf-8') as fh:
+        man = json.load(fh)
+    if man.get('frames') != frames:
+        raise RuntimeError('RRQPE local manifest changed before publish')
+    try:
+        r = post(base, params={'a': 'rrend'}, headers=auth, allow_redirects=False, json=man, timeout=60)
+        ack = r.json() if 200 <= r.status_code < 300 else None
+        ok = (isinstance(ack, dict) and ack.get('ok') is True
+              and type(ack.get('n')) is int and ack['n'] == len(frames))
+    except Exception as exc:
+        raise RuntimeError(f'RRQPE manifest publication not confirmed ({type(exc).__name__})') from None
+    if not ok:
+        raise RuntimeError(f'RRQPE manifest publication not confirmed (HTTP {r.status_code})')
+    print('upload', len(have), 'of', len(frames), r.status_code)
+
+
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('--out', required=True); ap.add_argument('--frames', type=int, default=12)
-    ap.add_argument('--steps', type=int, default=6); ap.add_argument('--host'); ap.add_argument('--key', default=''); a = ap.parse_args(); os.makedirs(a.out, exist_ok=True)
+    ap.add_argument('--steps', type=int, default=6); ap.add_argument('--host'); ap.add_argument('--key', default=os.environ.get('MX_KEY', '')); a = ap.parse_args()
+    if a.host:
+        u = urllib.parse.urlsplit(a.host)
+        if u.scheme != 'https' or not u.hostname or u.username is not None or u.query or u.fragment:
+            ap.error('upload host must be an HTTPS base URL')
+        if not a.key:
+            ap.error('upload key missing')
+    os.makedirs(a.out, exist_ok=True)
     arrs, times = [], []
     with tempfile.TemporaryDirectory() as td:
         for k, t in newest_keys(a.frames):
             p = os.path.join(td, 'x.nc')
-            try: open(p, 'wb').write(http(f'{BUCKET}/{urllib.parse.quote(k)}', timeout=180)); arrs.append(read_crop(p)); times.append(t)
-            except Exception as e: print('skip', k, e, file=sys.stderr)
+            try:
+                with open(p, 'wb') as file:
+                    file.write(http(f'{BUCKET}/{urllib.parse.quote(k)}', timeout=180))
+                arrs.append(read_crop(p))
+                times.append(t)
+            except Exception as e:
+                print('skip', k, type(e).__name__, file=sys.stderr)
     if not arrs: sys.exit('no frames')
+    if a.host and (len(arrs) != a.frames or len(set(times)) != a.frames):
+        sys.exit('RRQPE source observations incomplete; kept the published manifest')
     fr = []
     for ar, t in zip(arrs, times):
         fn = f'rr_{t:%Y%m%d%H%M}.png'; Image.fromarray(colorize(to_mercator(ar))).save(os.path.join(a.out, fn), optimize=True)
@@ -154,27 +213,13 @@ def main():
     keep = {f['file'] for f in fr}
     for f in os.listdir(a.out):
         if f.endswith('.png') and f not in keep: os.remove(os.path.join(a.out, f))
-    json.dump(dict(bounds=BOX, levels=LEVELS, colors=COLORS, frames=fr, updated=datetime.now(timezone.utc).isoformat(),
-                   source='NOAA Enterprise Rain Rate (RRQPE GLB-5) — satellite-derived rain rate; nowcast: pySTEPS Lucas-Kanade extrapolation'),
-              open(os.path.join(a.out, 'manifest.json'), 'w'), ensure_ascii=False, indent=1)
+    with open(os.path.join(a.out, 'manifest.json'), 'w', encoding='utf-8') as manifest:
+        json.dump(dict(bounds=BOX, levels=LEVELS, colors=COLORS, frames=fr, updated=datetime.now(timezone.utc).isoformat(),
+                       source='NOAA Enterprise Rain Rate (RRQPE GLB-5) — satellite-derived rain rate; nowcast: pySTEPS Lucas-Kanade extrapolation'),
+                  manifest, ensure_ascii=False, indent=1)
     print('frames', len(fr))
-    if a.host:                                               # آپلود روی هاست با همان nwp_upload.php (کلید MX_KEY)
-        import requests
-        base = f"{a.host.rstrip('/')}/nwp_upload.php"; q = {'key': a.key}
-        have = set()
-        for f in fr:
-            for k in range(3):
-                try:
-                    with open(os.path.join(a.out, f['file']), 'rb') as fh:
-                        r = requests.post(base, params=dict(q, a='rrput'), data={'file': f['file']}, files={'png': (f['file'], fh.read(), 'image/png')}, timeout=60)
-                    if r.status_code == 403: sys.exit('کلید آپلود اشتباه است (MX_KEY)')
-                    if r.json().get('ok'): have.add(f['file']); break
-                except SystemExit: raise
-                except Exception as e: print('upload retry', f['file'], e, file=sys.stderr)
-        fr2 = [f for f in fr if f['file'] in have]
-        man = json.load(open(os.path.join(a.out, 'manifest.json'))); man['frames'] = fr2
-        r = requests.post(base, params=dict(q, a='rrend'), json=man, timeout=60); print('upload', len(fr2), 'of', len(fr), r.status_code, r.text[:100])
-        if not fr2: sys.exit('هیچ فریمی آپلود نشد')
+    if a.host:
+        publish_frames(a.out, fr, a.host, a.key)
 
 
 if __name__ == '__main__': main()
