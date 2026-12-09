@@ -1,0 +1,75 @@
+name: MetStat RRQPE read-only recovery shadow
+on:
+  push:
+    branches: [rrqpe-no-aws-shadow-20261209]
+    paths: [.github/workflows/rrqpe-no-aws-shadow.yml]
+permissions: {}
+concurrency:
+  group: rrqpe-recovery-shadow-20261209
+  cancel-in-progress: true
+jobs:
+  verify-public-freshness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Compare NOAA availability, MetStat and recent RRQPE jobs
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          import types, sys
+          status = types.ModuleType('rrqpe_status')
+          sys.modules['rrqpe_status'] = status
+          exec(compile('"""Read-only NOAA → GitHub Actions → MetStat freshness check; no credentials."""\nimport argparse\nfrom concurrent.futures import ThreadPoolExecutor\nfrom datetime import datetime, timedelta, timezone\nimport json\nimport re\nfrom urllib.parse import urlencode\nfrom urllib.request import Request, urlopen\nfrom xml.etree import ElementTree as ET\n\nUTC = timezone.utc\nSITE = "https://wtafkik.ir/online/data/rrqpe/manifest.json"\nACTIONS = ("https://api.github.com/repos/monsoonrain83-hub/metstat-nwp/"\n           "actions/workflows/rrqpe.yml/runs?per_page=5")\nNOAA = "https://noaa-enterprise-rainrate-pds.s3.amazonaws.com/"\nPREFIX = "BLEND/RainRate-Blend-INST"\nS3 = {"s": "http://s3.amazonaws.com/doc/2006-03-01/"}\nKEY = re.compile(r"^RRQPE-INST-GLB-5_v\\d+r\\d+_blend_s(\\d{14})\\d*_e\\d+_c\\d+\\.nc$")\nOBS = re.compile(r"^rr_(\\d{12})\\.png$")\n\n\ndef utc(value):\n    t = datetime.fromisoformat(value.replace("Z", "+00:00"))\n    if t.tzinfo is None:\n        raise ValueError("missing timezone")\n    return t.astimezone(UTC)\n\n\ndef get(url, limit):\n    with urlopen(Request(url, headers={"User-Agent": "MetStat RRQPE freshness check/1"}), timeout=8) as f:\n        body = f.read(limit + 1)\n    if len(body) > limit:\n        raise ValueError("response too large")\n    return body\n\n\ndef source_hour(t):\n    prefix = f"{PREFIX}/{t:%Y/%m/%d/%H}/"\n    root = ET.fromstring(get(NOAA + "?" + urlencode({"list-type": 2, "prefix": prefix}), 100_000))\n    if root.tag != f"{{{S3[\'s\']}}}ListBucketResult":\n        raise ValueError("unexpected S3 response")\n    result = []\n    for x in root.findall("s:Contents", S3):\n        m = KEY.fullmatch(x.findtext("s:Key", "", S3).removeprefix(prefix))\n        if m:\n            obs = datetime.strptime(m[1], "%Y%m%d%H%M%S").replace(tzinfo=UTC)\n            arrival = utc(x.findtext("s:LastModified", "", S3))\n            result.append((obs, arrival))\n    return result\n\n\ndef site_state(j):\n    frames = j["frames"]\n    if not isinstance(frames, list):\n        raise ValueError("frames must be a list")\n    observed = []\n    for f in frames:\n        if f.get("fc") != 0:\n            continue\n        m = OBS.fullmatch(f.get("file", ""))\n        if not m:\n            raise ValueError("unexpected observed frame name")\n        t = utc(f["t"])\n        if t.strftime("%Y%m%d%H%M") != m[1]:\n            raise ValueError("timestamp and filename differ")\n        observed.append(t)\n    if not observed:\n        raise ValueError("no observed frames")\n    return max(observed), utc(j["updated"])\n\n\ndef classify(now, source, site, jobs, threshold=45, earlier_arrival=None):\n    if site is None:\n        return "site_unverified"\n    if source is None:\n        return "source_unverified"\n    obs, arrival = source\n    current = site[0]\n    if obs > now or arrival > now + timedelta(minutes=1) or current > now:\n        return "timestamp_unverified"\n    if obs <= current:\n        return ("current" if (now - obs) <= timedelta(minutes=threshold)\n                else "source_delayed")\n    comparison_arrival = earlier_arrival or arrival\n    if now - comparison_arrival <= timedelta(minutes=threshold):\n        return "fresh_source_waiting" if obs - current <= timedelta(minutes=threshold) else "site_behind"\n    if jobs is None:\n        return "site_behind_actions_unverified"\n    if not jobs or utc(jobs[0]["created_at"]) < comparison_arrival:\n        return "site_behind_no_recent_action"\n    if jobs[0]["status"] != "completed":\n        return "site_behind_action_in_progress"\n    if jobs[0]["conclusion"] != "success":\n        return "site_behind_action_failed"\n    return "site_behind_action_succeeded"\n\n\ndef safe(fn, label, errors):\n    try:\n        return fn()\n    except (OSError, ValueError, TypeError, KeyError, AttributeError, ET.ParseError) as exc:\n        errors[label] = type(exc).__name__\n        return None\n\n\ndef run(now):\n    errors = {}\n    with ThreadPoolExecutor(max_workers=5) as pool:\n        hours = [pool.submit(safe, lambda h=h: source_hour(now-timedelta(hours=h)),\n                             f"noaa_hour_{h}", errors) for h in range(3)]\n        psite = pool.submit(safe, lambda: site_state(json.loads(get(SITE, 100_000))), "site", errors)\n        pact = pool.submit(safe, lambda: json.loads(get(ACTIONS, 225_000))["workflow_runs"], "actions", errors)\n        values = [f.result() for f in hours]\n        site, jobs = psite.result(), pact.result()\n    pairs = [p for rows in values if rows for p in rows if p[0] <= now]\n    # Only assert a latest source timestamp if today\'s current hour and the previous\n    # hour both loaded. Incomplete HTTP responses must not become a NOAA delay diagnosis.\n    source = max(pairs) if pairs and all(x is not None for x in values[:2]) else None\n    earlier_arrival = min((a for o, a in pairs if o > site[0]), default=None) if source and site else None\n    state = classify(now, source, site, jobs, earlier_arrival=earlier_arrival)\n    j = jobs[0] if jobs else None\n    return {\n        "checked_utc": now.isoformat(), "state": state,\n        "source_observation_utc": source[0].isoformat() if source else None,\n        "source_available_utc": source[1].isoformat() if source else None,\n        "earliest_sampled_unpublished_arrival_utc": earlier_arrival.isoformat() if earlier_arrival else None,\n        "site_observation_utc": site[0].isoformat() if site else None,\n        "site_manifest_utc": site[1].isoformat() if site else None,\n        "lag_minutes": round((source[0]-site[0]).total_seconds()/60) if source and site else None,\n        "latest_action": ({k:j[k] for k in ("created_at", "status", "conclusion", "html_url")} if j else None),\n        "errors": errors,\n    }','rrqpe_status.py','exec'),status.__dict__)
+          """Decide whether to request one RRQPE refresh. Read-only, no dispatch/upload."""
+          from datetime import datetime, timedelta, timezone
+          import json
+          import rrqpe_status as status
+
+          UTC = timezone.utc
+          MAX_SOURCE_AGE = timedelta(minutes=45)
+          MIN_LAG = timedelta(minutes=30)
+          WAIT_UPSTREAM = timedelta(minutes=15)
+          RECENT_EXECUTION = timedelta(minutes=30)
+
+
+          def decide(sample):
+              now = status.utc(sample["checked_utc"])
+              try:
+                  upstream = status.utc(sample.get("source_observation_utc") or "")
+                  published = status.utc(sample.get("site_observation_utc") or "")
+                  first_ready = status.utc(sample.get("earliest_sampled_unpublished_arrival_utc") or "")
+                  current_updated = status.utc(sample.get("site_manifest_utc") or "")
+              except ValueError:
+                  if sample.get("state") == "current":
+                      return "already_current"
+                  return "timestamps_unavailable"
+              if any(t > now + timedelta(seconds=30) for t in (upstream,published,first_ready,current_updated)):
+                  return "timestamp_ahead"
+              if upstream < first_ready - timedelta(hours=3):
+                  return "timestamps_inconsistent"
+              if now-upstream > MAX_SOURCE_AGE:
+                  return "source_delayed"
+              if upstream-published < MIN_LAG:
+                  return "already_current"
+              if now-first_ready < WAIT_UPSTREAM:
+                  return "source_arrived_recently"
+              if now-current_updated < WAIT_UPSTREAM:
+                  return "site_published_recently"
+              action = sample.get("latest_action")
+              if not action or sample.get("errors",{}).get("actions"):
+                  return "actions_unverified"
+              if action.get("status") != "completed":
+                  return "action_already_running"
+              try:
+                  action_started = status.utc(action["created_at"])
+              except (ValueError, KeyError, TypeError):
+                  return "actions_unverified"
+              if now-action_started < RECENT_EXECUTION:
+                  return "recent_action_on_cooldown"
+              if action_started >= first_ready and action.get("conclusion") == "success":
+                  return "successful_action_after_source_needs_review"
+              return "eligible_one_refresh"
+          sample = status.run(datetime.now(UTC))
+          print(json.dumps({"decision":decide(sample),"mutated":False,"sample":sample},indent=2))
+          PYTHON
