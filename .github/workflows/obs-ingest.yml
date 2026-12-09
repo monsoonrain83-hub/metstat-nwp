@@ -28,17 +28,21 @@ jobs:
             gh issue list --state all --search "$PM in:title آمار روزانهٔ ایستگاه‌ها" --json title -q '.[].title' | grep -q "$PM" && exit 0
             gh issue create --title "آمار روزانهٔ ایستگاه‌ها برای ماه $PM آماده ورود به پایگاه اقلیمی است" --body "فایل data/obs/daily/$PM.csv (آمار ۲۴ساعتهٔ منتهی به ۰۹:۳۰ ایران: بارش، دمای کمینه/بیشینه، بیشینهٔ باد) آماده است. لطفاً بررسی و به آمار اقلیمی ایستگاه‌ها اضافه کنید." || true
           fi
-      - name: push to host (needs updated nwp_upload.php on host; failures are ignored)
-        continue-on-error: true
-        env: { MX_HOST: "${{ secrets.MX_HOST }}", MX_KEY: "${{ secrets.MX_KEY }}" }
+      - name: Publish observations to GitHub data feed
         run: |
-          [ -z "$MX_HOST" ] && exit 0
-          M=$(date -u +%Y-%m)
-          for f in latest.json daily_latest.json stations.json daily/$M.csv; do
-            n=$(basename $f); [ "$f" = "daily/$M.csv" ] && n="daily_$M.csv"
-            [ -f data/obs/$f ] && curl -fsS -m 60 -F "name=$n" -F "f=@data/obs/$f" "$MX_HOST/nwp_upload.php?a=obsput&key=$MX_KEY" || echo "upload failed: $f"
+          git config user.name obs-bot
+          git config user.email obs-bot@users.noreply.github.com
+          git add data/obs
+          if git diff --cached --quiet; then
+            echo "No observation data changes."
+            exit 0
+          fi
+          git commit -m "obs: ingest"
+          for attempt in 1 2 3; do
+            if git pull --rebase -q && git push; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then sleep 5; fi
           done
-      - run: |
-          git config user.name obs-bot; git config user.email obs-bot@users.noreply.github.com
-          git add data/obs; git commit -m "obs: ingest" || exit 0
-          for i in 1 2 3; do git pull --rebase -q && git push && break || sleep 5; done
+          echo "::error::Failed to publish observation data after 3 attempts."
+          exit 1
