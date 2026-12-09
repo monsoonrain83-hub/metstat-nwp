@@ -50,6 +50,9 @@ def rgba(z,s):
     visible=np.isfinite(z);out=np.zeros(z.shape+(4,),np.uint8)
     out[visible]=lut[np.digitize(z[visible],steps)]
     return out
+def long_window_slots(run, horizon, span):
+    return {h for h in range(span,horizon+1,6) if (run+timedelta(hours=h)).hour==6}
+
 def main(args):
     legacy=args.legacy.resolve();sys.path.insert(0,str(legacy))
     from world_core_products import Identity,t2m_c
@@ -114,13 +117,14 @@ def main(args):
           source_message_sha256=source,quantization_residual_cells=clipped,corrected=True,
           finite_fraction=1.0,outside_iran_exact=True,iran_sha256=rh,iran_bytes=rp.stat().st_size,
           iran_supported_pixels=int(rm.sum()),iran_size=[r.shape[1],r.shape[0]]))
+    long_slots={n:long_window_slots(t,args.horizon,n) for n in (48,120)}
     with ThreadPoolExecutor(max_workers=3) as wait:
         pending=[]
         for h in range(6,args.horizon+1,6):
             a,pa,ha=rain[h]=decode(wait_file(args.source/f'tp_{h:03}.grib2'),t,'tp',h)
             pending.append(wait.submit(save,'pacc',h,0,a,[ha]))
             for p,n in [('p6',6),('p24',24),('p48',48),('p120',120)]:
-                if h<n or (n>=48 and h%24):continue
+                if h<n or (n>=48 and h not in long_slots[n]):continue
                 s=h-n;b,pb,hb=rain[s]
                 try:z,clips=strict_delta(a,b,pa,pb)
                 except ValueError as e:
