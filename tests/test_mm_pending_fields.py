@@ -2,11 +2,11 @@
 """Regression: do not discard fields while mandatory ECMWF/GFS data is absent."""
 import os
 import tempfile
-import threading
 import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from types import MethodType, SimpleNamespace
+from unittest.mock import patch
 
 from mm_maps import MMCombiner
 
@@ -21,17 +21,15 @@ class TestPendingFields(unittest.TestCase):
         with open(self.source, 'wb') as handle:
             handle.write(b'field')
         self.calls = []
-        self.combiner = MMCombiner.__new__(MMCombiner)
-        obj = self.combiner
-        obj.idx = {self.key: {'gfs': self.source}}
-        obj.done = set()
-        obj.lock = threading.Lock()
-        obj.prog = {}
-        obj.t_log = time.time()
-        obj.cnt = {}
-        obj.eng = SimpleNamespace(up=SimpleNamespace(wait=lambda: None,
-                                                      call=lambda *a, **k: None))
-        obj.nm = SimpleNamespace(log=lambda *args: None)
+        nm = SimpleNamespace(log=lambda *args: None)
+        eng = SimpleNamespace(up=SimpleNamespace(wait=lambda: None,
+                                                 call=lambda *a, **k: None))
+        # Keep the real queue, locks and bookkeeping; parameter generation is
+        # unrelated to retrying the pre-seeded field below.
+        with patch.object(MMCombiner, 'build_params', return_value={}):
+            self.combiner = MMCombiner(nm, eng, self.tmp.name)
+        self.combiner.idx[self.key] = {'gfs': self.source}
+        self.combiner.first[self.key] = time.time()
 
     def test_missing_core_is_not_deleted_or_marked_done(self):
         obj = self.combiner
@@ -40,6 +38,7 @@ class TestPendingFields(unittest.TestCase):
         obj.tick(final=True)  # even at shutdown, missing ECMWF must not count as success
         self.assertNotIn(self.key, obj.done)
         self.assertTrue(os.path.exists(self.source))
+        self.assertIn(self.key, obj.first)
         self.assertEqual(self.calls, [])
 
     def test_render_exception_keeps_fields_for_retry(self):
@@ -51,6 +50,7 @@ class TestPendingFields(unittest.TestCase):
         obj.tick()
         self.assertNotIn(self.key, obj.done)
         self.assertTrue(os.path.exists(self.source))
+        self.assertIn(self.key, obj.first)
 
     def test_success_marks_done_and_removes_fields(self):
         obj = self.combiner
@@ -59,6 +59,7 @@ class TestPendingFields(unittest.TestCase):
         obj.tick()
         self.assertIn(self.key, obj.done)
         self.assertFalse(os.path.exists(self.source))
+        self.assertNotIn(self.key, obj.first)
 
 
 if __name__ == '__main__':

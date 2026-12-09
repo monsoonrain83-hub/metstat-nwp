@@ -1,6 +1,6 @@
-# گزارش کشف ایستگاه (حالت REVIEW) — 2026-12-01T23:49Z
+# گزارش کشف ایستگاه (حالت REVIEW) — 2026-12-08T16:39Z
 
-- رجیستری: 1200 ایستگاه (777 فعال)
+- رجیستری: 1200 ایستگاه (768 فعال)
 - منابع: atlas,isd_awc — 1294 ردیف منبع
 - نتیجهٔ تطبیق: coord_conflict=15، match=1247، possible_duplicate=32
 - نامزد جدید با اطمینان بالا: 0 | تأییدشده برای خروجی: 0
@@ -45,6 +45,6 @@
 
 - icao_without_wmo: 170
 - missing_elevation: 2
-- wmo_not_reporting: 298
+- wmo_not_reporting: 297
 
 جزئیات: candidates.csv، registry_issues.csv، coverage_iran_by_province.csv. تأیید: station_discovery/approvals.csv (ستون‌های wmo,decision=accept|reject,note).

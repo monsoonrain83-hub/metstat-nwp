@@ -1,8 +1,8 @@
 {
- "generated": "2026-12-01T23:49:33+00:00",
+ "generated": "2026-12-08T16:39:32+00:00",
  "mode": "REVIEW",
  "registry_n": 1200,
- "registry_active": 777,
+ "registry_active": 768,
  "sources": "atlas,isd_awc",
  "source_rows": 1294,
  "status": {
@@ -13,7 +13,7 @@
  "high_confidence_new": 0,
  "approved_exported": 0,
  "registry_issues": {
-  "wmo_not_reporting": 298,
+  "wmo_not_reporting": 297,
   "missing_elevation": 2,
   "icao_without_wmo": 170
  },
