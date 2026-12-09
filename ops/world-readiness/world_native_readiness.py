@@ -199,7 +199,7 @@ def findings(cat: dict, now: datetime, args: dict) -> dict:
         if args.get('cycle'):
             t=parse(args['cycle'])
             candidates=[t] if t in candidates else []
-        checked=[]; available=None
+        checked=[]; available=None; keep_long=False
         # Indexed providers stay bounded to two candidate cycles. JMA uses
         # one read of its latest pointer and checks the actual eligible run.
         if m=='jmag':
@@ -211,10 +211,17 @@ def findings(cat: dict, now: datetime, args: dict) -> dict:
             status='ready_for_native_validation' if probes and all(p.status=='ready' for p in probes) else ('source_unverified' if any(p.status=='unverified' for p in probes) else 'waiting_on_provider')
             checked.append({'run':stamp(t),'horizon':end(m,t),'status':status,'checks':[vars(p) for p in probes]})
             if status=='ready_for_native_validation':
+                if (m=='jmag' and host['status']=='forecast_coverage_complete'
+                        and host.get('horizon',0)>end(m,t)):
+                    checked[-1]['promotion']='retain_longer_existing_forecast'
+                    keep_long=True
+                    continue
                 available=stamp(t)
                 break
         if available:
             dec='prepare_candidate_only'
+        elif keep_long:
+            dec='preserve_longer_public_forecast'
         elif not checked:
             dec='no_new_due_cycle' if host['status']=='forecast_coverage_complete' else 'review_current_coverage'
         else:
