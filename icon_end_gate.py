@@ -1,11 +1,13 @@
-"""Coverage gate for ICON, GFS and GEM model-wide 'complete' status across publisher shards."""
+"""Coverage gate for ICON, GFS, GFS25 and GEM model-wide 'complete' status across publisher shards."""
 from datetime import datetime,timedelta
 import json
 from urllib.request import Request,urlopen
 
 HORIZONS={"00":180,"06":120,"12":180,"18":120}
 REGIONS=("iran","fars","me")
-MODEL_HORIZONS={"icon":HORIZONS,"gfs":{cycle:384 for cycle in HORIZONS},"gem":{"00":240,"12":240}}
+MODEL_HORIZONS={"icon":HORIZONS,"gfs":{cycle:384 for cycle in HORIZONS},"gfs25":{cycle:384 for cycle in HORIZONS},"gem":{"00":240,"12":240}}
+GFS25_REGIONS=REGIONS+("eu",)
+GFS25_HEIGHT_LEADS=tuple(range(0,121,3))+tuple(range(126,385,6))
 GEM_RAIN_START={"pacc":6,"p6":6,"p24":24}
 MAX_MANIFEST=24*1024*1024
 
@@ -43,10 +45,28 @@ def missing_gem_rain(catalog: dict, run: str) -> dict[str, list[int]] | None:
     return {f"{r}/{p}":[t for t in range(low,horizon+1,6) if (r,p,t) not in seen]
             for r in REGIONS for p,low in GEM_RAIN_START.items()}
 
+def missing_gfs25_height(catalog: dict, run: str) -> dict[str, list[int]] | None:
+    """Require exact active-cycle 500 hPa coverage, not a shard's local finish."""
+    if (catalog.get("models") or {}).get("gfs25",{}).get("run") != run:
+        return None
+    start = datetime.strptime(run,"%Y%m%d%H")
+    valid = {lead:(start+timedelta(hours=lead)).strftime("%Y%m%d%H")
+             for lead in GFS25_HEIGHT_LEADS}
+    seen = set()
+    for row in catalog.get("items") or []:
+        region, lead = row.get("r"), row.get("s")
+        if (row.get("m") != "gfs25" or row.get("p") != "z500"
+                or row.get("run",run) != run or region not in GFS25_REGIONS):
+            continue
+        if type(lead) is int and lead in valid and row.get("v") == valid[lead]:
+            seen.add((region,lead))
+    return {region:[lead for lead in GFS25_HEIGHT_LEADS if (region,lead) not in seen]
+            for region in GFS25_REGIONS}
+
 def inspect_pacc_completion(host,model,run,regions,get=urlopen):
     if model not in MODEL_HORIZONS:
         return False,"unverified model horizon"
-    if not set(REGIONS)<=set(regions):
+    if not set(GFS25_REGIONS if model=="gfs25" else REGIONS)<=set(regions):
         return False,"partial regional job"
     request=Request(host.rstrip("/")+"/model_catalog.php",
         headers={"Cache-Control":"no-cache","Accept":"application/json","User-Agent":"MetStat-model-completion/2"})
@@ -55,7 +75,12 @@ def inspect_pacc_completion(host,model,run,regions,get=urlopen):
         if len(body)>MAX_MANIFEST:
             return False,"catalog response too large"
         catalog=json.loads(body)
-        gaps=missing_gem_rain(catalog,run) if model=="gem" else missing_pacc(catalog,run,model)
+        if model=="gem":
+            gaps=missing_gem_rain(catalog,run)
+        elif model=="gfs25":
+            gaps=missing_gfs25_height(catalog,run)
+        else:
+            gaps=missing_pacc(catalog,run,model)
     except (ValueError,TypeError,AttributeError,KeyError,OSError):
         return False,"catalog unavailable or invalid"
     if gaps is None:
