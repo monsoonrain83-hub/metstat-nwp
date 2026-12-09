@@ -9,6 +9,13 @@ from zipfile import ZipFile
 import stage_cycle as s
 
 class StageInputTest(unittest.TestCase):
+    def test_long_products_are_selected_by_valid_clock_not_lead_modulus(self):
+        from render import long_window_slots
+        a=s.cycle('2026120818');b=s.cycle('2026120806')
+        self.assertEqual(sorted(long_window_slots(a,360,48)),list(range(60,349,24)))
+        self.assertEqual(sorted(long_window_slots(a,360,120)),list(range(132,349,24)))
+        self.assertEqual(sorted(long_window_slots(b,360,48)),list(range(48,361,24)))
+
     def test_exact_products(self):
         req=s.requests()
         self.assertEqual(len(req),61)
@@ -39,12 +46,12 @@ class StageInputTest(unittest.TestCase):
         with TemporaryDirectory() as t:
             out=Path(t)/'candidate.zip'
             r=s.assemble(work/'render',work/'z500',live,out)
-            self.assertEqual(r['world_maps'],227)
-            self.assertEqual(r['iran_maps'],221)
+            self.assertEqual(r['world_maps'],225)
+            self.assertEqual(r['iran_maps'],219)
             self.assertFalse(r['publication_authorized'])
             with ZipFile(out) as z:
                 manifest=json.loads(z.read('REVIEW_ONLY.json'))
-                self.assertEqual(len(manifest['members']),448)
+                self.assertEqual(len(manifest['members']),444)
                 self.assertTrue(manifest['needs_exact_current_host_approval'])
                 self.assertFalse(manifest['published'])
 
