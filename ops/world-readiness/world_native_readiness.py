@@ -137,13 +137,73 @@ def aigfs_record(raw: bytes,t: datetime,h: int) -> bool:
     target=f':d={stamp(t)}:APCP:surface:{h-6}-{h} hour acc fcst:'.encode('ascii')
     return sum(target in line for line in raw.splitlines())==1
 
+AIGFS_INITIAL_RECORD_LIMIT = 2_000_000
+AIGFS_SURFACE_OBJECT_LIMIT = 128_000_000
+
+
+def _aigfs_range(url: str, start: int, length: int) -> bytes:
+    """Read and verify one bounded exact NOAA range without following redirects."""
+    if not 0 <= start < AIGFS_SURFACE_OBJECT_LIMIT or not 16 <= length <= AIGFS_INITIAL_RECORD_LIMIT:
+        raise ValueError('AIGFS range exceeds its read budget')
+    end=start+length-1
+    request=Request(url,headers={'User-Agent':'MetStat-native-readiness/1.0',
+                                'Accept-Encoding':'identity','Range':f'bytes={start}-{end}'})
+    with HTTP.open(request,timeout=15) as r:
+        match=re.fullmatch(rf'bytes {start}-{end}/([0-9]+)',r.headers.get('Content-Range',''))
+        if r.status!=206 or match is None or not end<int(match[1])<=AIGFS_SURFACE_OBJECT_LIMIT:
+            raise ValueError('AIGFS source did not return the exact bounded range')
+        body=r.read(length+1)
+    if len(body)!=length:
+        raise ValueError('AIGFS range was not the declared length')
+    return body
+
+
+def _aigfs_initial_duplicates(raw: bytes, t: datetime, index_url: str) -> bool:
+    """Recognize two adjacent, byte-identical records for the first 0–6h interval only."""
+    rows=[x.split(b':') for x in raw.splitlines()]
+    offsets: list[int]=[]
+    duplicates: list[int]=[]
+    target=[f'd={stamp(t)}'.encode('ascii'),b'APCP',b'surface',b'0-6 hour acc fcst']
+    for j,row in enumerate(rows):
+        if len(row)<7 or row[0]!=str(j+1).encode('ascii') or not re.fullmatch(rb'[0-9]{1,9}',row[1]):
+            return False
+        off=int(row[1])
+        if not 0<=off<AIGFS_SURFACE_OBJECT_LIMIT or (offsets and off<=offsets[-1]):
+            return False
+        offsets.append(off)
+        if row[2:6]==target:
+            duplicates.append(j)
+    if len(duplicates)!=2 or duplicates[1]!=duplicates[0]+1:
+        return False
+    parts=[]
+    for j in duplicates:
+        file_url=index_url.removesuffix('.idx')
+        off=offsets[j]
+        head=_aigfs_range(file_url,off,16)
+        if len(head)!=16 or head[:4]!=b'GRIB' or head[7]!=2:
+            return False
+        length=int.from_bytes(head[8:16],'big')
+        if not 20<length<=AIGFS_INITIAL_RECORD_LIMIT or (j+1<len(offsets) and off+length!=offsets[j+1]):
+            return False
+        raw_record=_aigfs_range(file_url,off,length)
+        if len(raw_record)!=length or not raw_record.startswith(head) or raw_record[-4:]!=b'7777':
+            return False
+        parts.append(raw_record)
+    return parts[0]==parts[1]
+
+
 def indexed(m: str,t: datetime) -> list:
     url,match=(aifs_url,aifs_record) if m=='aifsw' else (aigfs_url,aigfs_record)
     def check(h):
         lab=f'tp +{h}h'
         try:
-            raw,_=fetch(url(t,h),limit=500_000)
-            return Probe(lab,'ready','exact native precipitation record',sha256(raw).hexdigest()) if match(raw,t,h) else Probe(lab,'unverified','exact native precipitation record missing')
+            location=url(t,h)
+            raw,_=fetch(location,limit=500_000)
+            if match(raw,t,h):
+                return Probe(lab,'ready','exact native precipitation record',sha256(raw).hexdigest())
+            if m=='aigfsw' and h==6 and _aigfs_initial_duplicates(raw,t,location):
+                return Probe(lab,'ready','byte-identical initial NOAA precipitation duplicate',sha256(raw).hexdigest())
+            return Probe(lab,'unverified','exact native precipitation record missing or ambiguous')
         except (OSError,URLError,ValueError) as e:
             return error(lab,e)
     terminal=check(end(m,t))
