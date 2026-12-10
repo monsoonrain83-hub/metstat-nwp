@@ -139,5 +139,103 @@ class WorldReadiness(unittest.TestCase):
         ex=HTTPError('unused',403,'authorization uncertain',{},None)
         self.assertEqual(w.error('tail',ex).status,'unverified')
 
+
+# Public NOAA NOMADS index receipts: AIGFS 2026-12-10 00 UTC, +6 and +384.
+FIRST=(
+    b'1:0:d=2026121000:UGRD:10 m above ground:6 hour fcst:\n'
+    b'2:942244:d=2026121000:VGRD:10 m above ground:6 hour fcst:\n'
+    b'3:1888738:d=2026121000:TMP:2 m above ground:6 hour fcst:\n'
+    b'4:2395690:d=2026121000:PRMSL:mean sea level:6 hour fcst:\n'
+    b'5:3540805:d=2026121000:APCP:surface:0-6 hour acc fcst:\n'
+    b'6:3994127:d=2026121000:APCP:surface:0-6 hour acc fcst:\n'
+)
+LAST=(
+    b'1:0:d=2026121000:UGRD:10 m above ground:384 hour fcst:\n'
+    b'2:915430:d=2026121000:VGRD:10 m above ground:384 hour fcst:\n'
+    b'3:1828583:d=2026121000:TMP:2 m above ground:384 hour fcst:\n'
+    b'4:2364082:d=2026121000:PRMSL:mean sea level:384 hour fcst:\n'
+    b'5:3630046:d=2026121000:APCP:surface:378-384 hour acc fcst:\n'
+    b'6:4027799:d=2026121000:APCP:surface:0-16 day acc fcst:\n'
+)
+RUN=w.parse('2026121000')
+FIRST_OFFSETS=(3540805,3994127)
+
+class TestDuplicateInitial(unittest.TestCase):
+    def test_actual_index_only_blocks_legacy_but_reads_exact_dups(self) -> None:
+        def source(url: str,**kwargs):
+            h=int(url.split('.f')[-1].split('.')[0])
+            if h==384:return LAST,{}
+            if h==6:return FIRST,{}
+            return f'1:0:d=2026121000:APCP:surface:{h-6}-{h} hour acc fcst:\n'.encode(),{}
+        with patch.object(w,'fetch',side_effect=source),patch.object(w,'_aigfs_range',create=True) as rf:
+            a=b'GRIB\0\0\0\2'+(453322).to_bytes(8,'big')
+            fixture=a+b'\0'*(453322-20)+b'7777'
+            rf.side_effect=lambda url,start,length: fixture[:length]
+            gates=w.indexed('aigfsw',RUN)
+        self.assertEqual(len(gates),64)
+        self.assertTrue(all(x.status=='ready' for x in gates),gates[0])
+        self.assertEqual([q.args[1:] for q in rf.call_args_list],
+                         [(FIRST_OFFSETS[0],16),(FIRST_OFFSETS[0],len(fixture)),
+                          (FIRST_OFFSETS[1],16),(FIRST_OFFSETS[1],len(fixture))])
+
+    def test_distinct_valid_records_are_held(self) -> None:
+        h=b'GRIB\0\0\0\2'+(453322).to_bytes(8,'big')
+        body=h+b'\0'*(453322-20)+b'7777'
+        different=body[:20]+b'\1'+body[21:]
+        with patch.object(w,'_aigfs_range',side_effect=[h,body,h,different]):
+            self.assertFalse(w._aigfs_initial_duplicates(FIRST,RUN,w.aigfs_url(RUN,6)))
+
+    def test_unordered_wrong_cycle_and_unrelated_data_never_download(self) -> None:
+        examples=[FIRST.replace(b'3994127',b'1'),FIRST.replace(b'd=2026121000',b'd=2026120918'),
+                  FIRST+b'7:4500000:d=2026121000:APCP:surface:0-6 hour acc fcst:\n',b'<html>not an index</html>']
+        for raw in examples:
+            with self.subTest(raw=raw),patch.object(w,'_aigfs_range') as no:
+                self.assertFalse(w._aigfs_initial_duplicates(raw,RUN,w.aigfs_url(RUN,6)))
+                no.assert_not_called()
+
+    def test_duplicate_at_other_forecast_lead_preserved_as_failure(self) -> None:
+        target=FIRST.replace(b'0-6 hour acc',b'6-12 hour acc')
+        def source(url: str,**kwargs):
+            h=int(url.split('.f')[-1].split('.')[0])
+            if h==384:return LAST,{}
+            if h==12:return target,{}
+            return f'1:0:d=2026121000:APCP:surface:{h-6}-{h} hour acc fcst:\n'.encode(),{}
+        with patch.object(w,'fetch',side_effect=source),patch.object(w,'_aigfs_range') as no:
+            probes=w.indexed('aigfsw',RUN)
+            self.assertEqual([p.label for p in probes if p.status!='ready'],['tp +12h'])
+            no.assert_not_called()
+
+class TestByteRange(unittest.TestCase):
+    def test_if_server_ignores_range_decline_full_download(self) -> None:
+        class Response:
+            status=200
+            headers={'Content-Range':'bytes 10-25/90'}
+            def __enter__(self):
+                return self
+            def __exit__(self,*args):
+                return False
+            def read(self,*args):
+                raise AssertionError('whole object should not be downloaded')
+        with patch.object(w.HTTP,'open',return_value=Response()):
+            with self.assertRaisesRegex(ValueError,'exact bounded range'):
+                w._aigfs_range(w.aigfs_url(RUN,6).removesuffix('.idx'),10,16)
+
+    def test_if_claimed_exact_range_is_truncated_decline_it(self) -> None:
+        class Response:
+            status=206
+            headers={'Content-Range':'bytes 10-25/90'}
+            def __enter__(self):
+                return self
+            def __exit__(self,*args):
+                return False
+            def read(self,n):
+                if n != 17:
+                    raise AssertionError('must read only the bounded size')
+                return b'x'*15
+        with patch.object(w.HTTP,'open',return_value=Response()):
+            with self.assertRaisesRegex(ValueError,'declared length'):
+                w._aigfs_range(w.aigfs_url(RUN,6).removesuffix('.idx'),10,16)
+
+
 if __name__=='__main__':
     unittest.main()
