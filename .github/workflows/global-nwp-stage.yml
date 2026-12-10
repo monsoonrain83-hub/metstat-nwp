@@ -3,7 +3,7 @@ on:
   workflow_dispatch: {}
   push:
     branches: [main]
-    paths: [global_nwp_stage.py, test_global_nwp_stage.py, test_world_extra_catalog.py, test_pack_global_products.py, pack_global_products.py, host/assets/world_country_bounds.json, host/assets/world_capitals.json, host/assets/world_borders.json, .github/workflows/global-nwp-stage.yml]
+    paths: [global_nwp_stage.py, test_global_nwp_stage.py, test_world_extra_catalog.py, test_pack_global_products.py, test_world_recovery_contract.py, pack_global_products.py, rehearse_world_release.py, stage_world_carryover.py, world_batch_selection.py, host/assets/world_country_bounds.json, host/assets/world_capitals.json, host/assets/world_borders.json, .github/workflows/global-nwp-stage.yml]
   schedule:
     - cron: "15 2,8,14,20 * * *"
 permissions:
@@ -31,25 +31,27 @@ jobs:
           pip install -r requirements.txt
           pip install "omfiles[fsspec]" s3fs
       - name: Unit and orientation checks
-        run: python -m unittest test_global_nwp_stage test_world_extra_catalog test_pack_global_products -v
+        run: python -m unittest test_global_nwp_stage test_world_extra_catalog test_pack_global_products test_world_recovery_contract -v
       - name: Fetch actual full-globe model fields and render
         run: python global_nwp_stage.py --model "${{ matrix.model }}" --out "global_artifacts/${{ matrix.model }}" --lead 24
       - name: Archive real products and manifest (not fake placeholders)
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: world-${{ matrix.model }}-${{ github.run_number }}
+          name: world-${{ matrix.model }}-${{ github.run_number }}-${{ github.run_attempt }}
           path: global_artifacts/${{ matrix.model }}/
           if-no-files-found: error
           retention-days: 7
   publish-world-data:
     name: Publish verified world images and bounds to stable public data branch
     needs: [world]
-    if: success()
+    if: ${{ !cancelled() && github.repository == 'monsoonrain83-hub/metstat-nwp' && github.ref == 'refs/heads/main' && (needs.world.result == 'success' || needs.world.result == 'failure') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: write
+    env:
+      MATRIX_RESULT: ${{ needs.world.result }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -57,41 +59,60 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - uses: actions/download-artifact@v4
+      - name: Install local WebP decoder
+        run: pip install pillow
+      - name: Download only successful outputs from this workflow run
+        uses: actions/download-artifact@v4
         with:
-          pattern: world-*
-          path: /tmp/metstat-world-downloads
-      - name: Verify real rasters and produce stable catalog
+          pattern: world-*-${{ github.run_number }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/metstat-world-downloads
+      - name: Verify new or retained data and prepare the complete package
+        id: verified
         run: |
-          python pack_global_products.py /tmp/metstat-world-downloads /tmp/metstat-world-build/world
-          cp host/assets/world_country_bounds.json /tmp/metstat-world-build/world/country_bounds.json
-          cp host/assets/world_capitals.json /tmp/metstat-world-build/world/capitals.json
-          cp host/assets/world_borders.json /tmp/metstat-world-build/world/borders.json
+          set -euo pipefail
+          git fetch --no-tags origin '+refs/heads/world-data:refs/remotes/origin/world-data'
+          base="$(git rev-parse --verify refs/remotes/origin/world-data^{commit})"
+          root="$RUNNER_TEMP/metstat-world-build"
+          mkdir -p "$root/baseline" "$RUNNER_TEMP/metstat-world-downloads"
+          git archive "$base" world | tar -xf - -C "$root/baseline"
+          require_all=()
+          if [[ "$MATRIX_RESULT" == success ]]; then
+            require_all=(--require-all)
+          fi
+          rc=0
+          python rehearse_world_release.py --artifacts "$RUNNER_TEMP/metstat-world-downloads" \
+            --previous "$root/baseline/world" --output "$root/world" --run-number "$GITHUB_RUN_NUMBER" --attempt "$GITHUB_RUN_ATTEMPT" \
+            "${require_all[@]}" || rc=$?
+          if [[ "$rc" == 3 ]]; then
+            echo 'ready=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ "$rc" != 0 ]]; then exit "$rc"; fi
+          cp host/assets/world_country_bounds.json "$root/world/country_bounds.json"
+          cp host/assets/world_capitals.json "$root/world/capitals.json"
+          cp host/assets/world_borders.json "$root/world/borders.json"
+          printf 'ready=true\nbase=%s\n' "$base" >> "$GITHUB_OUTPUT"
       - name: Provide cPanel copy-ready world data bundle and Natural Earth bounds
+        if: steps.verified.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: world-site-data-${{ github.run_number }}
-          path: /tmp/metstat-world-build/world/
+          path: ${{ runner.temp }}/metstat-world-build/world/
           if-no-files-found: error
           retention-days: 7
-      - name: Push ONLY to world-data branch, never modify website or main
+      - name: Push only world-data using the exact verified parent
+        if: steps.verified.outputs.ready == 'true'
+        env:
+          WORLD_DATA_BASE: ${{ steps.verified.outputs.base }}
         run: |
-          git config user.name "metstat-world-bot"
-          git config user.email "metstat-world-bot@users.noreply.github.com"
-          git fetch origin world-data || true
-          if git show-ref --verify --quiet refs/remotes/origin/world-data; then
-            git switch -C world-data origin/world-data
-          else
-            # A new branch starting from main includes .github/workflows and
-            # is rejected by GitHub's token without workflow-scope permission.
-            # Start an orphan DATA-ONLY branch with no inherited workflows.
-            git switch --orphan world-data
-            git rm -r --cached . > /dev/null 2>&1 || true
-          fi
-          rm -rf world
-          cp -a /tmp/metstat-world-build/world ./world
-          git add world
-          if ! git diff --cached --quiet; then
-            git commit -m "data: global GFS ECMWF GEM ICON UKMO actual raster run ${{ github.run_number }}"
-            git push origin HEAD:world-data
-          fi
+          set -euo pipefail
+          tree="$RUNNER_TEMP/metstat-world-publish"
+          git worktree add --detach "$tree" "$WORLD_DATA_BASE"
+          git -C "$tree" rm -r -- world
+          cp -a "$RUNNER_TEMP/metstat-world-build/world" "$tree/world"
+          git -C "$tree" add -- world
+          if git -C "$tree" diff --cached --quiet; then exit 0; fi
+          git -C "$tree" -c user.name=metstat-world-bot \
+            -c user.email=metstat-world-bot@users.noreply.github.com \
+            commit -m "data: verified world model package $GITHUB_RUN_NUMBER"
+          git -C "$tree" push origin HEAD:refs/heads/world-data
