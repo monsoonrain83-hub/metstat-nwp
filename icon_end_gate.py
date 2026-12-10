@@ -8,7 +8,7 @@ REGIONS=("iran","fars","me")
 MODEL_HORIZONS={"icon":HORIZONS,"gfs":{cycle:384 for cycle in HORIZONS},"gfs25":{cycle:384 for cycle in HORIZONS},"gem":{"00":240,"12":240}}
 GFS25_REGIONS=REGIONS+("eu",)
 GFS25_HEIGHT_LEADS=tuple(range(0,121,3))+tuple(range(126,385,6))
-GEM_RAIN_START={"pacc":6,"p6":6,"p24":24}
+PRIMARY_RAIN_START={"pacc":6,"p6":6,"p24":24}
 MAX_MANIFEST=24*1024*1024
 
 def missing_pacc(catalog,run,model="icon"):
@@ -28,22 +28,28 @@ def missing_pacc(catalog,run,model="icon"):
                 seen.add((item["r"],t))
     return {r:[t for t in range(6,horizon+1,6) if (r,t) not in seen] for r in REGIONS}
 
-def missing_gem_rain(catalog: dict, run: str) -> dict[str, list[int]] | None:
-    """Require all three GEM rainfall types over the established public regions."""
-    if (catalog.get("models") or {}).get("gem",{}).get("run") != run:
+def missing_primary_rain(catalog: dict, run: str, model: str) -> dict[str, list[int]] | None:
+    """Require all three primary ICON or GEM rainfall types in the established regions."""
+    if model not in ("icon", "gem"):
+        raise ValueError("moving rain coverage is not configured for this model")
+    if (catalog.get("models") or {}).get(model,{}).get("run") != run:
         return None
     start = datetime.strptime(run,"%Y%m%d%H")
-    horizon = MODEL_HORIZONS["gem"][run[-2:]]
+    horizon = MODEL_HORIZONS[model][run[-2:]]
     valid = {lead:(start+timedelta(hours=lead)).strftime("%Y%m%d%H") for lead in range(6,horizon+1,6)}
     seen = set()
     for row in catalog.get("items") or []:
         p,r,t = row.get("p"),row.get("r"),row.get("s")
-        if row.get("m")!="gem" or row.get("run",run)!=run or p not in GEM_RAIN_START or r not in REGIONS:
+        if row.get("m")!=model or row.get("run",run)!=run or p not in PRIMARY_RAIN_START or r not in REGIONS:
             continue
         if type(t) is int and t in valid and row.get("v")==valid[t]:
             seen.add((r,p,t))
     return {f"{r}/{p}":[t for t in range(low,horizon+1,6) if (r,p,t) not in seen]
-            for r in REGIONS for p,low in GEM_RAIN_START.items()}
+            for r in REGIONS for p,low in PRIMARY_RAIN_START.items()}
+
+def missing_gem_rain(catalog: dict, run: str) -> dict[str, list[int]] | None:
+    """Keep the existing GEM checker entry point."""
+    return missing_primary_rain(catalog, run, "gem")
 
 def missing_gfs25_height(catalog: dict, run: str) -> dict[str, list[int]] | None:
     """Require exact active-cycle 500 hPa coverage, not a shard's local finish."""
@@ -75,8 +81,8 @@ def inspect_pacc_completion(host,model,run,regions,get=urlopen):
         if len(body)>MAX_MANIFEST:
             return False,"catalog response too large"
         catalog=json.loads(body)
-        if model=="gem":
-            gaps=missing_gem_rain(catalog,run)
+        if model in ("icon", "gem"):
+            gaps=missing_primary_rain(catalog,run,model)
         elif model=="gfs25":
             gaps=missing_gfs25_height(catalog,run)
         else:
