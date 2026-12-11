@@ -1,11 +1,14 @@
-"""Coverage gate for ICON, GFS, GFS25 and GEM model-wide 'complete' status across publisher shards."""
+"""Coverage gate for ICON, GFS, GFS25, GEM and ECMWF 9 km model-wide 'complete' status across publisher shards."""
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime,timedelta
+from http.client import HTTPException
 import json
+import re
 from urllib.request import Request,urlopen
 
 HORIZONS={"00":180,"06":120,"12":180,"18":120}
 REGIONS=("iran","fars","me")
-MODEL_HORIZONS={"icon":HORIZONS,"gfs":{cycle:384 for cycle in HORIZONS},"gfs25":{cycle:384 for cycle in HORIZONS},"gem":{"00":240,"12":240}}
+MODEL_HORIZONS={"icon":HORIZONS,"gfs":{cycle:384 for cycle in HORIZONS},"gfs25":{cycle:384 for cycle in HORIZONS},"gem":{"00":240,"12":240}, "ecmwf9":{"00":360,"06":144,"12":360,"18":144}}
 GFS25_REGIONS=REGIONS+("eu",)
 GFS25_HEIGHT_LEADS=tuple(range(0,121,3))+tuple(range(126,385,6))
 PRIMARY_RAIN_START={"pacc":6,"p6":6,"p24":24}
@@ -29,8 +32,8 @@ def missing_pacc(catalog,run,model="icon"):
     return {r:[t for t in range(6,horizon+1,6) if (r,t) not in seen] for r in REGIONS}
 
 def missing_primary_rain(catalog: dict, run: str, model: str) -> dict[str, list[int]] | None:
-    """Require all three primary ICON or GEM rainfall types in the established regions."""
-    if model not in ("icon", "gem"):
+    """Require all three primary rainfall types for supported models in the established regions."""
+    if model not in ("icon", "gem", "ecmwf9"):
         raise ValueError("moving rain coverage is not configured for this model")
     if (catalog.get("models") or {}).get(model,{}).get("run") != run:
         return None
@@ -69,6 +72,46 @@ def missing_gfs25_height(catalog: dict, run: str) -> dict[str, list[int]] | None
     return {region:[lead for lead in GFS25_HEIGHT_LEADS if (region,lead) not in seen]
             for region in GFS25_REGIONS}
 
+def _hres9_tail_files(host, run, get):
+    # Check the nine end products through the actual public file route. No
+    # upload secret, retry loop, alternate run, or full raster download.
+    horizon=MODEL_HORIZONS["ecmwf9"][run[-2:]]
+    valid=(datetime.strptime(run,"%Y%m%d%H")+timedelta(hours=horizon)).strftime("%Y%m%d%H")
+
+    def probe(item):
+        region, param=item
+        ext="webp" if region=="me" else "png"  # Engine.step filename contract.
+        path=f"/data/nwp/ecmwf9/{run}/{region}/{param}_{valid}.{ext}"
+        req=Request(host.rstrip("/")+path, headers={
+            "Range":"bytes=0-31","Accept":"image/"+ext,"Cache-Control":"no-cache",
+            "User-Agent":"MetStat-model-completion/3"})
+        try:
+            with get(req,timeout=4) as f:
+                if f.status not in (200,206) or f.geturl()!=req.full_url:
+                    return False
+                if f.headers.get("Content-Type","").partition(";")[0].strip().lower()!=("image/"+ext):
+                    return False
+                if f.status==206:
+                    size=re.fullmatch(r"bytes 0-31/([0-9]{1,18})",f.headers.get("Content-Range",""))
+                    if size is None or int(size.group(1))<32:
+                        return False
+                b=f.read(32)
+        except (OSError,ValueError,HTTPException):
+            return False
+        if len(b)!=32:
+            return False
+        if ext=="png":
+            return (b[:8]==b"\x89PNG\r\n\x1a\n" and b[8:16]==b"\x00\x00\x00\x0dIHDR"
+                    and all(int.from_bytes(b[i:i+4],"big")>0 for i in (16,20)))
+        return (b[:4]==b"RIFF" and b[8:12]==b"WEBP" and b[12:16] in (b"VP8 ",b"VP8L",b"VP8X")
+                and int.from_bytes(b[4:8],"little")>=24)
+    work=[(r,k) for r in REGIONS for k in PRIMARY_RAIN_START]
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        ready=list(pool.map(probe,work))
+    missing=[f"{r}/{k}" for (r,k),ok in zip(work,ready) if not ok]
+    return missing
+
+
 def inspect_pacc_completion(host,model,run,regions,get=urlopen):
     if model not in MODEL_HORIZONS:
         return False,"unverified model horizon"
@@ -81,7 +124,7 @@ def inspect_pacc_completion(host,model,run,regions,get=urlopen):
         if len(body)>MAX_MANIFEST:
             return False,"catalog response too large"
         catalog=json.loads(body)
-        if model in ("icon", "gem"):
+        if model in ("icon", "gem", "ecmwf9"):
             gaps=missing_primary_rain(catalog,run,model)
         elif model=="gfs25":
             gaps=missing_gfs25_height(catalog,run)
@@ -94,6 +137,10 @@ def inspect_pacc_completion(host,model,run,regions,get=urlopen):
     n=sum(map(len,gaps.values()))
     if n:
         return False,", ".join(f"{r}:{v[0]}…{v[-1]}h ({len(v)} missing)" for r,v in gaps.items() if v)
+    if model=="ecmwf9":
+        missing=_hres9_tail_files(host,run,get)
+        if missing:
+            return False,"final image check not verified: "+", ".join(missing)
     return True,"required catalog coverage present"
 
 
