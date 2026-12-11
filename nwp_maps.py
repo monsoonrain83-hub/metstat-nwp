@@ -303,9 +303,23 @@ class S3Source:
         return [j for j in (s.jget('in-progress.json'), s.jget('latest.json')) if j and j.get('reference_time')]
     def tpath(s, run, vt):
         return (f'openmeteo/data_spatial/{s.dom}/{run:%Y/%m/%d/%H%M}Z/{vt:%Y-%m-%dT%H%M}.om')
+    def availability(s, run, vt):
+        # A clean absence and a failed determination require different diagnosis.
+        # Never put raw transport exceptions or request URLs in the job log.
+        try:
+            return ('present' if s.fs.exists(s.tpath(run, vt)) else 'missing'), None
+        except FileNotFoundError:
+            return 'missing', None
+        except PermissionError:
+            return 'unverified', 'access'
+        except TimeoutError:
+            return 'unverified', 'timeout'
+        except OSError:
+            return 'unverified', 'transport'
+        except Exception:
+            return 'unverified', 'unexpected'
     def exists(s, run, vt):
-        try: return s.fs.exists(s.tpath(run, vt))
-        except Exception: return False
+        return s.availability(run, vt)[0] == 'present'
     def _open(s, path):
         import fsspec, tempfile
         from omfiles import OmFileReader
@@ -1511,14 +1525,35 @@ class Engine:
             if FORCE and (mkey, rid) not in FORCED:                    # r58: بازسازی اجباری فقط یک‌بار برای هر (مدل، ران)؛ بدون آن نقشه‌های موجود روی هاست دوباره ساخته نمی‌شوند
                 FORCED.add((mkey, rid)); log(f'  ⟳ بازسازی اجباری: {len(st.have)} نقشهٔ موجود دوباره ساخته و جایگزین می‌شود'); st.have = set()
             log(f'▶ {M["name"]} اجرای {rid}: {len(vts)} گام زمانی، {len(st.have)} نقشه از قبل روی هاست')
+        # HRES9 integrates native precipitation in sequence. An index alone
+        # becomes unsafe when a later metadata snapshot inserts an earlier time.
+        if mkey == 'ecmwf9':
+            accepted = getattr(st, 'hres9_accepted_times', ())
+            if accepted and tuple(vts[:len(accepted)]) != accepted:
+                if not getattr(st, 'hres9_timeline_notice', False):
+                    log(f'  HRES9 {rid}: lead schedule changed before the processed boundary; holding further output')
+                    st.hres9_timeline_notice = True
+                return False
+            st.hres9_timeline_notice = False
         made = 0; t0 = time.time()
         for i, vt in enumerate(vts):
             if i <= st.done_i: continue
             if s.a.max_steps and i >= s.a.max_steps: break
             if getattr(s, 't_end', None) and time.time() > s.t_end: break      # r112: tick می‌تواند ساعت‌ها بدون بررسی سقف زمان بماند
-            if not S.exists(run, vt):                           # هنوز منتشر نشده؛ دور بعد
+            # Keep official and synthetic source behavior and retry order unchanged.
+            if type(S) is S3Source:
+                availability, reason = S.availability(run, vt)
+            else:
+                availability, reason = ('present' if S.exists(run, vt) else 'missing'), None
+            if availability != 'present':
                 if not hasattr(st, 'wlog'): st.wlog = set()
-                if i not in st.wlog and i == st.done_i + 1: st.wlog.add(i); log(f'  ⏳ {M["name"]} {rid}: گام {vt:%Y%m%d%H} هنوز روی data_spatial نیست ({S.tpath(run, vt)[-60:]})؛ دور بعد دوباره بررسی می‌شود')
+                key = (vt, availability, reason)
+                if key not in st.wlog and i == st.done_i + 1:
+                    st.wlog.add(key)
+                    if availability == 'unverified':
+                        log(f'  ⏳ {M["name"]} {rid}: source availability unverified at {vt:%Y%m%d%H} ({reason}); will recheck')
+                    else:
+                        log(f'  ⏳ {M["name"]} {rid}: گام {vt:%Y%m%d%H} هنوز روی data_spatial نیست ({S.tpath(run, vt)[-60:]})؛ دور بعد دوباره بررسی می‌شود')
                 break
             hs_ = st.srcs.get('hires')
             if hs_ is not None and (vt - run).total_seconds() <= 120 * 3600 and not hs_.exists(run, vt):
@@ -1533,10 +1568,18 @@ class Engine:
                     if not hasattr(st, 'badf'): st.badf = {}
                     n_, t_ = st.badf.get(i, (0, time.time())); st.badf[i] = (n_ + 1, t_)
                     if n_ + 1 >= 3 and time.time() - t_ > 900:        # r112: گامی که ≥ ۱۵ دقیقه و ≥ ۳ بار ناخواندنی بماند رد می‌شود؛ قبلاً کل مدل برای همیشه روی همین گام می‌ماند (ECMWF 9km روی گام ۰ → صفر نقشه، و مدل‌های بعدی هم هیچ‌وقت به آخرین فریم نمی‌رسیدند)
+                        if mkey == 'ecmwf9':
+                            # A missing source increment invalidates later cumulative maps.
+                            # Keep retrying the exact time; never use a different run or a zero.
+                            if n_ + 1 == 3 or (n_ + 1) % 12 == 0:
+                                log(f'  HRES9 {rid}: unreadable source at {vt:%Y%m%d%H}; cumulative output held')
+                            break
                         log(f'  ⏭ {M["name"]} {vt:%Y%m%d%H}: فایل پس از {n_ + 1} تلاش هنوز خراب/ناقص است ({m_[:80]}); این گام رد شد و ادامه داده می‌شود'); st.done_i = i; continue
                     log(f'  ⏳ {M["name"]} {vt:%Y%m%d%H}: فایل هنوز کامل نشده ({m_[:80]})؛ دور بعد دوباره تلاش می‌شود (تلاش {n_ + 1})'); break
                 traceback.print_exc(); log(f'  ✗ {M["name"]} {vt:%Y%m%d%H}: {e}'); break
             st.done_i = i; st.prev_vt = vt
+            if mkey == 'ecmwf9':
+                st.hres9_accepted_times = tuple(vts[:i + 1])
             if s.mm: s.mm.progress(mkey, run, vt)
         s.up.wait()
         if made and not s.sink_only: s.up.call('sync', js={'model': mkey, 'run': rid})
@@ -1545,6 +1588,17 @@ class Engine:
         if complete and not getattr(st, 'ended', False) and not s.sink_only:
             if not vts:
                 return made > 0
+            if mkey == 'ecmwf9' and mkey in MODEL_HORIZONS and s.up.host:
+                # A completed flag on a shortened source feed does not confirm this
+                # worker reached the forecast horizon, even if an earlier shard did.
+                expected = MODEL_HORIZONS[mkey][run.strftime('%H')]
+                seen = set(vts)
+                if any(run + timedelta(hours=h) not in seen
+                       for h in range(0, expected + 1, 6)):
+                    if not getattr(st, 'hres9_source_coverage_notice', False):
+                        log(f'  HRES9 {rid}: completion withheld; source schedule lacks required six-hour leads through +{expected}h')
+                        st.hres9_source_coverage_notice = True
+                    return made > 0
             if mkey in MODEL_HORIZONS and s.up.host:
                 # The two workers split products, not valid times. A worker seeing every
                 # source time says nothing about whether the other worker uploaded pacc.
