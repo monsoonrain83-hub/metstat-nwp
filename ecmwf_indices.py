@@ -178,14 +178,23 @@ def main():
         spec = (iid, fa_, en, '', 'idx', f'Z{lev}')
         meta = dict(fa=fa_, en=f'{en} · ECMWF ENS (MetStat-computed)', grp=GRP, src='ECMWF open data (ENS) + ERA5 climatology · computed by MetStat', last=f'{init:%Y-%m-%d}', upd=now, unit='', kind='plume', mdl='ecmwf',
                     note=f'ECMWF ENS Z{lev}: کنترل + میانگین اعضا؛ «محاسبهٔ MetStat» — شاخص رسمی NOAA/ECMWF نیست')
-        meta.update(IX.gefs_summary(G)); ser = IX.ser_bytes(ser_ec(G)); first = True
+        meta.update(IX.gefs_summary(G)); ser = IX.ser_bytes(ser_ec(G)); first = True; submitted = True
         if a.out: os.makedirs(a.out, exist_ok=True); open(os.path.join(a.out, f'{iid}.json'), 'wb').write(ser)
         for per, days in IX.GEFS_PERIODS.items():
             png = IX.render_gefs(k, G, days, meta, label='ECMWF ENS', srcname='ECMWF open data + ERA5 clim. · computed by MetStat', members_txt='control + ensemble mean', spec=spec)
             if a.out: open(os.path.join(a.out, f'{iid}_{per}.png'), 'wb').write(png)
-            if a.host: IX.post(a, iid, per, png, dict(meta, perfa=f'{IX.fa(days)} روز اخیر + پیش‌بینی'), requests, ser if first else None); first = False
+            if not IX.publish_period(a, iid, per, png, dict(meta, perfa=f'{IX.fa(days)} روز اخیر + پیش‌بینی'), requests, ser if first else None):
+                submitted = False
+                break
+            first = False
+        if not submitted:
+            fail += 1
+            log(f'✗ {iid}: هاست انتشار کامل را تأیید نکرد')
+            continue
         log(f'✓ {iid} (ران {init}، کنترل+میانگین)'); ok += 1
-    if a.host: requests.post(f'{a.host.rstrip("/")}/nwp_upload.php?a=idxend', data={'key': a.key}, timeout=60)
-    log(f'پایان: {ok} موفق، {fail} ناموفق'); sys.exit(0 if ok else 1)
+    if not IX.index_end_ack(a, requests):
+        fail += 1
+        log('✗ ECMWF: هاست پایان انتشار را تأیید نکرد')
+    log(f'پایان: {ok} موفق، {fail} ناموفق'); sys.exit(0 if ok and not fail else 1)
 
 if __name__ == '__main__': main()

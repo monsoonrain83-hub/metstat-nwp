@@ -129,11 +129,25 @@ def post(a, iid, png, meta, ser, requests):
         try:
             r = requests.post(u, data=dict(id=iid, per="fc", meta=json.dumps(meta), key=a.key), files={"png": (f"{iid}_fc.png", png, "image/png"), "ser": (f"{iid}.json", json.dumps(ser).encode(), "application/json")}, timeout=90)
             if r.status_code == 403: sys.exit("✗ کلید آپلود اشتباه است")
-            if r.json().get("ok"): return True
+            if r.status_code == 200 and r.json().get("ok") is True: return True
             log("  ✗ پاسخ هاست:", r.text[:120])
         except SystemExit: raise
         except Exception as e: log("  ✗", e)
     return False
+
+def confirm_xro_publication(a, produced, requests):
+    expected={entry[0] for entry in OUT.values()}
+    missing=expected-set(produced)
+    if missing:
+        return False,"incomplete XRO submission: "+", ".join(sorted(missing))
+    try:
+        r=requests.post(f'{a.host.rstrip("/")}/nwp_upload.php?a=idxend',
+                        data={'key': a.key},timeout=60)
+        if r.status_code == 200 and r.json().get("ok") is True:
+            return True,"XRO both series and index acknowledged"
+        return False,f"XRO index was not acknowledged (HTTP {r.status_code})"
+    except Exception as e:
+        return False,f"XRO index was not acknowledged ({type(e).__name__})"
 
 def main():
     ap = argparse.ArgumentParser()
@@ -164,7 +178,7 @@ def main():
     log("آغاز پیش‌بینی از:", init_date, f"(عمر وضعیت اولیه {age} ماه)")
     if a.host and age > a.max_age and not a.allow_stale: sys.exit(f"✗ وضعیت اولیه {age} ماه قدیمی است؛ آپلود نشد تا پیش‌بینیِ کهنه در سایت نیاید. (وضعیت اولیهٔ به‌روز باید ساخته شود؛ یا --allow-stale)")
     fc = forecast(m, fit, init, a); import requests
-    now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d"); ok = 0
+    now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d"); approved = set()
     for var, (iid, fa, en, thr) in OUT.items():
         if var not in fc: log("✗ در خروجی XRO نیست:", var); continue
         mem = to_arrays(fc, var); ser, summ, labs = build_ser(ds, var, mem, thr, a, init_date, obs_over.get(var))
@@ -172,9 +186,12 @@ def main():
                     note="XRO: گروه ۱۰۰ عضوی از شبیه‌سازی نوفه‌دار مدل نوسان‌گر شارژ مجدد؛ آغاز پیش‌بینی = آخرین ماه فایل شاخص‌ها. " + CITE)
         png = render_png(ser, f"{en} — XRO ensemble forecast", thr)
         if a.out: os.makedirs(a.out, exist_ok=True); open(os.path.join(a.out, f"{iid}.json"), "w").write(json.dumps(ser)); open(os.path.join(a.out, f"{iid}_fc.png"), "wb").write(png)
-        if a.host and post(a, iid, png, dict(meta, perfa="پیش‌بینی گروهی ۲۱ ماه"), ser, requests): ok += 1
+        if a.host and post(a, iid, png, dict(meta, perfa="پیش‌بینی گروهی ۲۱ ماه"), ser, requests):
+            approved.add(iid)
         log("✓", iid, "پیشرو آخر: میانگین", round(float(mem[:, -1].mean()), 2), "بازهٔ ۱۰–۹۰٪", round(float(np.quantile(mem[:, -1], .1)), 2), round(float(np.quantile(mem[:, -1], .9)), 2))
-    if a.host: requests.post(f'{a.host.rstrip("/")}/nwp_upload.php?a=idxend', data={'key': a.key}, timeout=60)
-    if not ok and a.host: sys.exit(1)
+    if a.host:
+        success, text=confirm_xro_publication(a,approved,requests)
+        log(("✓ " if success else "✗ ")+text)
+        if not success: sys.exit(1)
 
 if __name__ == "__main__": main()

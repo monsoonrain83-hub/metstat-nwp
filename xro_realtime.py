@@ -45,13 +45,71 @@ def boxmean(a, lat, lon, box):
         out.append(float((x * ww)[ok].sum() / ww.sum()) if ww.sum() > 0 else np.nan)
     return np.array(out)
 
+def _download_ersst(path, requests, *, sleeps=None, clock=None, attempts=3,
+                    max_bytes=224*1024*1024, attempt_seconds=200):
+    """Same v5 NOAA dataset; capped retry of temporary failures, never reuse old bytes."""
+    import time
+    sleep = sleeps or time.sleep
+    now = clock or time.monotonic
+    partial = os.fspath(path)+".part"
+    formats = (b"CDF\x01", b"CDF\x02", b"CDF\x05", b"\x89HDF\r\n\x1a\n")
+    retry_status = {408, 429, 500, 502, 503, 504}
+    for attempt in range(attempts):
+        try:
+            limit = now() + attempt_seconds
+            with requests.get(ERSST_URL, stream=True, allow_redirects=False, timeout=(15, 55)) as r:
+                if not 200 <= r.status_code < 300:
+                    if r.status_code not in retry_status:
+                        raise ValueError(f'ERSSTv5 HTTP {r.status_code} (non-transient)')
+                    raise requests.exceptions.ConnectionError(f'ERSSTv5 HTTP {r.status_code}')
+                if r.status_code != 200:
+                    raise ValueError('ERSSTv5 expected complete 200 response')
+                sig = bytearray()
+                count = 0
+                with open(partial, "wb") as out:
+                    for chunk in r.iter_content(chunk_size=65536):
+                        if now() > limit:
+                            raise requests.exceptions.Timeout('ERSSTv5 transfer deadline')
+                        if not chunk:
+                            continue
+                        count += len(chunk)
+                        if count > max_bytes:
+                            raise ValueError('ERSSTv5 response exceeds size limit')
+                        if len(sig) < 8:
+                            sig.extend(chunk[:8-len(sig)])
+                        if len(sig) == 8 and not sig.startswith(formats):
+                            raise ValueError('ERSSTv5 returned non-NetCDF content')
+                        out.write(chunk)
+                if len(sig) < 8 or not sig.startswith(formats):
+                    raise ValueError('ERSSTv5 empty or invalid NetCDF response')
+                length = r.headers.get('Content-Length')
+                if length and not r.headers.get('Content-Encoding') and count != int(length):
+                    raise requests.exceptions.ConnectionError('ERSSTv5 incomplete body')
+            os.replace(partial, path)
+            return
+        except (requests.exceptions.Timeout, requests.exceptions.ConnectionError,
+                requests.exceptions.ChunkedEncodingError) as e:
+            if attempt+1 == attempts:
+                raise RuntimeError(f'ERSSTv5 not obtained after {attempts} attempts: {e}') from e
+            sleep(3*(attempt+1))
+        finally:
+            if os.path.isfile(partial):
+                os.unlink(partial)
+
 def sst_series(path=None):
     """→ {name: (months[list of 'YYYY-MM'], values)} مقدار خام میانگین جعبه (بدون ناهنجاری)"""
     if path is None:
         import requests
-        r = requests.get(ERSST_URL, timeout=300); r.raise_for_status(); path = os.path.join(tempfile.mkdtemp(), "sst.nc"); open(path, "wb").write(r.content)
-    ds, F, G = _open_nc(path); mon = _times(ds.variables["time"]); sst = F(ds.variables["sst"]); sst[np.abs(sst) > 100] = np.nan
-    lat, lon = G(ds.variables["lat"]), G(ds.variables["lon"]); S = {k: boxmean(sst, lat, lon, b) for k, b in BOX.items()}
+        with tempfile.TemporaryDirectory(prefix="metstat-ersst-") as d:
+            source = os.path.join(d, "sst.nc")
+            _download_ersst(source, requests)
+            return sst_series(source)
+    ds, F, G = _open_nc(path)
+    try:
+        mon = _times(ds.variables["time"]); sst = F(ds.variables["sst"]); sst[np.abs(sst) > 100] = np.nan
+        lat, lon = G(ds.variables["lat"]), G(ds.variables["lon"]); S = {k: boxmean(sst, lat, lon, b) for k, b in BOX.items()}
+    finally:
+        ds.close()
     S["IOD"] = S["WTIO"] - S["SETIO"]; return mon, {k: S[k] for k in ("Nino34", "IOD", "TNA", "ATL3")}
 
 def anomalies(mon, v, base=None):
