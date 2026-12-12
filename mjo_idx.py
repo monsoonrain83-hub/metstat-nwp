@@ -55,18 +55,27 @@ def ser(days, fc, n=120):
     if fc: S['fc'] = fc
     return json.dumps(S, separators=(',', ':')).encode()
 def post(a, iid, per, pngb, meta, requests, serb=None):
-    u = f'{a.host.rstrip("/")}/nwp_upload.php?a=idxput&key={requests.utils.quote(a.key)}'
+    u = f'{a.host.rstrip("/")}/nwp_upload.php?a=idxput'
     files = {'png': (f'{iid}_{per}.png', pngb, 'image/png')}
     if serb is not None: files['ser'] = (f'{iid}.json', serb, 'application/json')
     for k in range(4):
         try:
-            r = requests.post(u, data=dict(id=iid, per=per, meta=json.dumps(meta)), files=files, timeout=90)
+            r = requests.post(u, headers={'X-Upload-Key': a.key}, data=dict(id=iid, per=per, meta=json.dumps(meta)), files=files, timeout=90)
             if r.status_code == 403: sys.exit('✗ کلید آپلود اشتباه است')
-            if r.json().get('ok'): return True
-            log(f'  ✗ پاسخ هاست {iid}/{per}: {r.text[:120]}')
+            if r.status_code == 200 and r.json().get('ok') is True: return True
+            log(f'  ✗ هاست ارسال {iid}/{per} را تأیید نکرد (HTTP {r.status_code})')
         except SystemExit: raise
-        except Exception as e: log(f'  … {e}'); time.sleep(4 * (k + 1))
+        except Exception as e: log(f'  … {type(e).__name__}'); time.sleep(4 * (k + 1))
     return False
+def close_index(a, requests):
+    try:
+        r = requests.post(f'{a.host.rstrip("/")}/nwp_upload.php?a=idxend',
+                          headers={'X-Upload-Key': a.key}, timeout=60)
+        return r.status_code == 200 and r.json().get('ok') is True
+    except Exception as e:
+        log(f'✗ تأیید پایان ارسال MJO دریافت نشد: {type(e).__name__}')
+        return False
+
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('--host'); ap.add_argument('--key'); ap.add_argument('--out'); ap.add_argument('--mock', action='store_true')
     ap.add_argument('--fc-url'); ap.add_argument('--fc-id', default='mjo_gefs'); ap.add_argument('--fc-mdl', default='gfs')
@@ -98,6 +107,6 @@ def main():
             log(f'✓ پیش‌بینی MJO ({a.fc_id}) از {a.fc_url}')
         except Exception as e: log(f'✗ پیش‌بینی MJO خوانده نشد: {e}')
     else: log('ℹ پیش‌بینی MJO: --fc-url داده نشده؛ فقط مشاهدهٔ OMI آپلود شد')
-    if a.host: requests.post(f'{a.host.rstrip("/")}/nwp_upload.php?a=idxend&key={requests.utils.quote(a.key)}', timeout=60)
+    if a.host and ok: ok = close_index(a, requests)
     log('✓ MJO پایان' if ok else '✗ بخشی از آپلود ناموفق بود'); sys.exit(0 if ok else 1)
 if __name__ == '__main__': main()

@@ -144,7 +144,8 @@ def main():
                     except Exception as e: log('  ✗', u, str(e)[:80])
     if len(D) < 3000: sys.exit(f'✗ دادهٔ OMI ناکافی ({len(D)} روز)')
     ser, last, amp, ph = build(D, now)
-    meta = dict(fa='MJO — نمودار فازی و پیش‌بینی آماری (OMI)', en='MJO phase diagram · OMI + statistical analog forecast', grp='MJO', src=SRC[0] + ' + MetStat analog forecast', last=last.isoformat(), upd=now, unit='', kind='mjo', val=round(amp, 2),
+    method = SRC[0]
+    meta = dict(fa=f'MJO — {method} + پیش‌بینی آماری', en=f'MJO phase diagram · {method} + statistical analog forecast', grp='MJO', src=SRC[0] + ' + MetStat analog forecast', last=last.isoformat(), upd=now, unit='', kind='mjo', val=round(amp, 2),
                 note='پیش‌بینی ۳۰ روزهٔ آماری (آنالوگ) است؛ جایگزین پیش‌بینی دینامیکی ECMWF/GEFS نیست', since=f'فاز {ph}')
     b = json.dumps(ser, ensure_ascii=False, separators=(',', ':')).encode()
     if a.out: os.makedirs(a.out, exist_ok=True); open(os.path.join(a.out, 'mjo_fc.json'), 'wb').write(b)
@@ -154,7 +155,10 @@ def main():
     for per, days in (('d90', 90), ('d30', 30), ('d60', 60), ('d120', 120)):
         png = render(ser, days, meta)
         if a.out: open(os.path.join(a.out, f'mjo_fc_{per}.png'), 'wb').write(png)
-        if a.host: IX.post(a, 'mjo_fc', per, png, dict(meta, perfa=f'{IX.fa(days)} روز اخیر + پیش‌بینی ۳۰ روزه'), requests, b if first else None); first = False
-    if a.host: requests.post(f'{a.host.rstrip("/")}/nwp_upload.php?a=idxend&key={requests.utils.quote(a.key)}', timeout=60)
+        if not IX.publish_period(a, 'mjo_fc', per, png, dict(meta, perfa=f'{IX.fa(days)} روز اخیر + پیش‌بینی ۳۰ روزه'), requests, b if first else None):
+            raise SystemExit('✗ پیش‌بینی MJO: انتشار کامل تأیید نشد')
+        first = False
+    if not IX.index_end_ack(a, requests):
+        raise SystemExit('✗ پیش‌بینی MJO: پایان انتشار تأیید نشد')
     log(f'✓ MJO: آخرین روز {last}، دامنه {amp:.2f}، فاز {ph}، اعضا {ser["fc"]["n"]}')
 if __name__ == '__main__': main()

@@ -435,10 +435,10 @@ def post(a, iid, per, png, meta, requests, ser=None):
         try:
             r = requests.post(u, data=dict(id=iid, per=per, meta=json.dumps(meta), key=a.key), files=files, timeout=90)
             if r.status_code == 403: sys.exit('✗ کلید آپلود اشتباه است')
-            if r.json().get('ok'): return True
-            log(f'  ✗ پاسخ هاست {iid}/{per}: {r.text[:120]}')
+            if r.status_code == 200 and r.json().get('ok') is True: return True
+            log(f'  ✗ پاسخ هاست {iid}/{per}: HTTP {r.status_code}')
         except SystemExit: raise
-        except Exception as e: log(f'  … {e}'); time.sleep(4 * (k + 1))
+        except Exception as e: log(f'  … {type(e).__name__}'); time.sleep(4 * (k + 1))
     return False
 
 
@@ -490,6 +490,23 @@ def amo_ersst(fetch_bytes=None):
     v = amo_from_sst(sst, ds.variables['lat'][:], ds.variables['lon'][:], t)
     ok = np.isfinite(v); return [d for d, k in zip(t, ok) if k], v[ok]
 
+def index_end_ack(a, requests):
+    if not a.host:
+        return True
+    try:
+        ack = requests.post(f'{a.host.rstrip("/")}/nwp_upload.php?a=idxend',
+                            data={'key': a.key}, timeout=60)
+        return ack.status_code == 200 and ack.json().get('ok') is True
+    except (requests.RequestException, ValueError, AttributeError):
+        return False
+
+
+def publish_period(a, iid, per, png, meta, requests, ser):
+    if not a.host:
+        return True
+    return post(a, iid, per, png, meta, requests, ser) is True
+
+
 def run_monthly(a, now, requests):
     ok = fail = 0
     for iid, (fa_, en, grp, unit, kind, urls, thr) in IDX.items():
@@ -516,12 +533,17 @@ def run_monthly(a, now, requests):
         last = [d for d, x in zip(t, v) if np.isfinite(x)][-1]
         meta = dict(fa=fa_, en=en, grp=GRP_FA.get(grp, grp), src=src, last=f'{last:%Y-%m}', upd=now, unit=unit, kind=kind, note='')
         meta.update(summary_monthly(iid, t, v))
-        ser = ser_bytes(ser_monthly(t, v)); first = True
+        ser = ser_bytes(ser_monthly(t, v)); first = True; series_ok = True
         if a.out: os.makedirs(a.out, exist_ok=True); open(os.path.join(a.out, f'{iid}.json'), 'wb').write(ser)
         for per, (pfa, _) in PERIODS.items():
             png = render(iid, t, v, per, meta)
             if a.out: os.makedirs(a.out, exist_ok=True); open(os.path.join(a.out, f'{iid}_{per}.png'), 'wb').write(png)
-            if a.host: post(a, iid, per, png, dict(meta, perfa=pfa), requests, ser if first else None); first = False
+            if not publish_period(a, iid, per, png, dict(meta, perfa=pfa), requests, ser if first else None):
+                series_ok = False
+                break
+            first = False
+        if not series_ok:
+            log(f'✗ {iid}: هاست انتشار کامل شاخص را تأیید نکرد'); fail += 1; continue
         log(f'✓ {iid} ({len(t)} ماه، تا {last:%Y-%m}، منبع {src})'); ok += 1
     return ok, fail
 
@@ -542,13 +564,18 @@ def run_gefs(a, now, requests):
         meta = dict(fa=fa_, en=f'{en} · GEFS ensemble forecast', grp=GEFS_GRP, src=src, last=f'{ref:%Y-%m-%d}', upd=now, unit='', kind='plume', mdl='gfs',
                     note=f'GEFS {lev}، {G["members"]} عضو')
         meta.update(gefs_summary(G))
-        ser = ser_bytes(ser_gefs(G, hist=(hist_get(a.host, iid, requests) if a.host else None))); first = True
+        ser = ser_bytes(ser_gefs(G, hist=(hist_get(a.host, iid, requests) if a.host else None))); first = True; series_ok = True
         if a.out: os.makedirs(a.out, exist_ok=True); open(os.path.join(a.out, f'{iid}.json'), 'wb').write(ser)
         for per, days in GEFS_PERIODS.items():
             pfa = f'{fa(days)} روز اخیر + پیش‌بینی'
             png = render_gefs(key, G, days, meta)
             if a.out: os.makedirs(a.out, exist_ok=True); open(os.path.join(a.out, f'{iid}_{per}.png'), 'wb').write(png)
-            if a.host: post(a, iid, per, png, dict(meta, perfa=pfa), requests, ser if first else None); first = False
+            if not publish_period(a, iid, per, png, dict(meta, perfa=pfa), requests, ser if first else None):
+                series_ok = False
+                break
+            first = False
+        if not series_ok:
+            log(f'✗ {iid}: هاست انتشار کامل شاخص را تأیید نکرد'); fail += 1; continue
         log(f'✓ {iid} (ران {ref}، {G["members"]} عضو)'); ok += 1
     return ok, fail
 
@@ -564,8 +591,9 @@ def main():
         o, f = run_monthly(a, now, requests); ok += o; fail += f
     if only_gefs or not a.only or any(k in a.only or GEFS[k][0] in a.only for k in GEFS):
         o, f = run_gefs(a, now, requests); ok += o; fail += f
-    if a.host:
-        requests.post(f'{a.host.rstrip("/")}/nwp_upload.php?a=idxend', data={'key': a.key}, timeout=60)
-    log(f'پایان: {ok} شاخص موفق، {fail} ناموفق'); sys.exit(0 if ok else 1)
+    if not index_end_ack(a, requests):
+        fail += 1
+        log('✗ شاخص‌ها: هاست پایان انتشار را تأیید نکرد')
+    log(f'پایان: {ok} شاخص موفق، {fail} ناموفق'); sys.exit(0 if ok and not fail else 1)
 
 if __name__ == '__main__': main()
