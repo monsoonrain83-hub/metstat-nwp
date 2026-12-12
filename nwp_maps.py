@@ -49,7 +49,7 @@ MEW, MEH = int((ME_EXT[1] - ME_EXT[0]) * PXD), int((ME_EXT[3] - ME_EXT[2]) * PXD
 # r65: کادر «اروپا» (فقط ترازهای بالا و فشار سطح دریا): اروپا، غرب روسیه، شمال کاسپین، مصر/لیبی و بخشی از دریای عرب
 EU_EXT = (-12.0, 68.0, 12.0, 62.0); EU_PXD = 16
 EUW, EUH = int((EU_EXT[1] - EU_EXT[0]) * EU_PXD), int((EU_EXT[3] - EU_EXT[2]) * EU_PXD)
-EU_PIDS = ('z850', 'z700', 'z500', 'z500a', 'z850a', 'z700a', 'w500', 'w300', 'w250', 'w200', 'sfc', 'w10')
+EU_PIDS = ('z850', 'z700', 'z500', 'z500a', 'z850a', 'z700a', 'w500', 'w300', 'w250', 'w200', 'sfc', 'w10', 't2m', 't2mr')
 MODELS = {
     'ecmwf':  dict(name='ECMWF 28km', label='ECMWF IFS 28km (0.25°)', dom=['ecmwf_ifs025'], prov='ECMWF', hz={'00': 360, '12': 360, '06': 144, '18': 144}, res='0.25°', cyc='00/06/12/18'),
     'ecmwf9': dict(name='ECMWF 9km', label='ECMWF IFS 9km (HRES)', dom=['ecmwf_ifs'], prov='ECMWF', hz={'00': 360, '12': 360, '06': 144, '18': 144}, res='0.1° (9 km)', cyc='00/06/12/18'),   # فقط پارامترهای سطحی؛ ترازهای فشاری در HRES نیست
@@ -1933,6 +1933,8 @@ class Engine:
                 if cf is not None: meta = dict(cont=np.asarray(cf, np.float32) / dv, cont_lvls=np.arange(a, b + st_, st_))
             if pid == 'ccc' and c[1].get('ccc_approx'): meta['note'] = 'Approximate: model has no convective precipitation; CAPE/LI-masked total precipitation used'
             return (np.asarray(v, np.float32), meta)
+        if pid == 't2m' and R.key == 'eu':
+            return (I(d['temperature_2m']), {}) if 'temperature_2m' in d else None  # no Iran DEM correction outside that domain
         if pid == 't2m': return (s.lapse(st, R, lambda: d['temperature_2m']), {}) if 'temperature_2m' in d else None
         if pid == 't2mr': return (I(d['temperature_2m']), {}) if 'temperature_2m' in d else None
         if pid == 'w10':
@@ -1947,7 +1949,8 @@ class Engine:
         if pid == 'z500a':
             g = d.get('geopotential_height_500hPa'); C = z500_clim_at(R, vt)
             if g is None or C is None: return None
-            Z = I(g); return ((Z - C) / 10, dict(cont=Z / 10, cont_lvls=np.arange(480, 620, 1), cont_fine=True))
+            Z = I(g); z_dam = Z / 10
+            return ((Z - C) / 10, dict(cont=z_dam, cont_lvls=np.arange(480, 620, 1), cont_fine=True, hl=(500, z_dam, None)))
         if pid in ('z850a', 'z700a'):
             L = int(pid[1:4]); g = d.get(f'geopotential_height_{L}hPa'); C = z_clim_at(R, vt, L)
             if g is None or C is None: return None
@@ -1956,7 +1959,7 @@ class Engine:
                 hs = src.hsurf()
                 if hs is not None: bg = I(hs) >= Z; A = np.where(bg, np.nan, A).astype(np.float32); Zc = np.where(bg, np.nan, Zc).astype(np.float32)
             except Exception: pass
-            return (A, dict(cont=Zc, cont_lvls=(np.arange(100, 180, 1) if L == 850 else np.arange(250, 340, 1)), cont_fine=True))
+            return (A, dict(cont=Zc, cont_lvls=(np.arange(100, 180, 1) if L == 850 else np.arange(250, 340, 1)), cont_fine=True, hl=(L, Zc, None)))
         if pid == 'mslpa':
             if 'pressure_msl' not in d: return None
             C = slp_clim_at(R, vt)
