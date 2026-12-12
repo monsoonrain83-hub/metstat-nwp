@@ -20,7 +20,7 @@ import numpy as np
 from scipy.ndimage import map_coordinates, gaussian_filter
 from PIL import Image, ImageDraw, ImageFont
 import styles, secondary, warn_icons, id_points, wind_tile, hl_centers
-from icon_end_gate import inspect_pacc_completion, MODEL_HORIZONS
+from icon_end_gate import inspect_pacc_completion, MODEL_HORIZONS, inspect_ukmo_terminal, ukmo_exit_code
 styles.SC.update(secondary.SECSC)
 
 UTC = timezone.utc
@@ -1545,6 +1545,15 @@ class Engine:
         if complete and not getattr(st, 'ended', False) and not s.sink_only:
             if not vts:
                 return made > 0
+            if mkey == 'ukmo' and s.up.host:
+                now_check = time.monotonic()
+                if now_check < getattr(st, 'ukmo_end_retry_at', 0):
+                    return made > 0
+                st.ukmo_end_retry_at = now_check + 120
+                verified, reason = inspect_ukmo_terminal(s.up.host, rid, s.regions)
+                if not verified:
+                    log(f'  ⏳ UKMO {rid}: پایان ثبت نشد: {reason}')
+                    return made > 0
             if mkey in MODEL_HORIZONS and s.up.host:
                 # The two workers split products, not valid times. A worker seeing every
                 # source time says nothing about whether the other worker uploaded pacc.
@@ -2125,7 +2134,12 @@ def main():
         time.sleep(1); eng.mm.tick(final=True)
         eng.up.wait()
     log(f'پایان: {eng.up.n} نقشه ارسال شد')
-    sys.stdout.flush(); os._exit(3 if eng.up.dead and eng.up.n == 0 else 0)       # r119: اگر هاست از کار افتاده و هیچ نقشه‌ای نرفته، job قرمز شود                                   # r112: رشته‌های آپلودِ گیرکرده مانع خروج نشوند
+    exit_code = 3 if eng.up.dead and eng.up.n == 0 else 0
+    exit_code = ukmo_exit_code(exit_code, models, a.loop and bool(a.host) and not eng.sink_only,
+                               eng.state.get('ukmo'))
+    if exit_code == 4:
+        log('✗ UKMO: آخرین اجرا تا گام کامل +۱۶۸ در سایت تأیید نشد')
+    sys.stdout.flush(); os._exit(exit_code)       # r119: اگر هاست از کار افتاده و هیچ نقشه‌ای نرفته، job قرمز شود                                   # r112: رشته‌های آپلودِ گیرکرده مانع خروج نشوند
 
 if __name__ == '__main__':
     main()
