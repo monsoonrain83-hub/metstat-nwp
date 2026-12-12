@@ -21,6 +21,7 @@ from scipy.ndimage import map_coordinates, gaussian_filter
 from PIL import Image, ImageDraw, ImageFont
 import styles, secondary, warn_icons, id_points, wind_tile, hl_centers
 from icon_end_gate import inspect_pacc_completion, MODEL_HORIZONS
+from synoptic_marks import contour_marks, draw_marks
 styles.SC.update(secondary.SECSC)
 
 UTC = timezone.utc
@@ -992,7 +993,7 @@ def id_init(host):
     ID_PTS = id_points.build(id_points.load_seats(), places); ID_CRC = id_points.crc16(ID_PTS)
     log(f'نقاط شناسایی: {len(ID_PTS)} (crc {ID_CRC:04x})')
 
-def render_me(R, field, sc_key, cont=None, cont_lvls=None, cont_fmt='%d', barbs=None, stream=None, lows=None, bold=None, cont_fine=False):
+def render_me(R, field, sc_key, cont=None, cont_lvls=None, cont_fmt='%d', barbs=None, stream=None, lows=None, bold=None, cont_fine=False, special_levels=None):
     """کاشی نمایشگر: فقط لایهٔ رنگیِ گسسته + خطوط (هم‌مقدار، بردار باد، خط جریان)؛ بدون قاب/عنوان/نوار رنگ (سایت می‌کشد). خروجی WebP بدون اتلاف."""
     _PX, _MW, _MH = getattr(R, 'px', PXD), getattr(R, 'W', MEW), getattr(R, 'H', MEH)      # r65: هندسهٔ کاشی از منطقه (me/eu)
     sc = styles.SC[sc_key]; cols = [styles.hex2rgb(c) for c in sc['colors']]; n = len(cols)
@@ -1011,6 +1012,8 @@ def render_me(R, field, sc_key, cont=None, cont_lvls=None, cont_fmt='%d', barbs=
             ax.streamplot(X1[::sub], Y1[::sub], np.nan_to_num(U[::sub, ::sub]), -np.nan_to_num(V[::sub, ::sub]), density=2.6, color=(0.1, 0.1, 0.1, 0.55), linewidth=0.55, arrowsize=0.7, arrowstyle='->')
         if cont is not None:
             cf = gaussian_filter(np.nan_to_num(cont, nan=np.nanmean(cont)), _PX * 0.30)
+            if special_levels and cont_lvls is not None:
+                cont_lvls = [v for v in cont_lvls if v not in special_levels]
             if cont_fine or (cont_lvls is not None and len(cont_lvls) > 1 and abs(float(cont_lvls[1]) - float(cont_lvls[0])) <= 1.0):                                   # گام ۱ دکامتر (تراز ۵۰۰): خط نازک؛ مضرب‌های ۵ ضخیم‌تر؛ برچسب همهٔ خطوط
                 cs = ax.contour(X1, Y1, cf, levels=cont_lvls, colors='k', linewidths=0.45)
                 ax.clabel(cs, fmt=cont_fmt, fontsize=6.5, inline=True, inline_spacing=2)
@@ -1019,8 +1022,10 @@ def render_me(R, field, sc_key, cont=None, cont_lvls=None, cont_fmt='%d', barbs=
             else:
                 cs = ax.contour(X1, Y1, cf, levels=cont_lvls, colors='k', linewidths=0.8)
                 ax.clabel(cs, fmt=cont_fmt, fontsize=8, inline=True)
-            if bold is not None:
+            if bold is not None and bold not in (special_levels or {}):
                 ax.contour(X1, Y1, cf, levels=[bold], colors='k', linewidths=1.8)
+            if special_levels:
+                draw_marks(ax, X1, Y1, cont, special_levels, _PX * 0.30)
         if barbs is not None:
             bu, bv = barbs; st = int(_PX * 1.6)
             ax.barbs(X1[st // 2::st], Y1[st // 2::st], bu[st // 2::st, st // 2::st], -bv[st // 2::st, st // 2::st],
@@ -1064,7 +1069,7 @@ def classify(field, edges):
 MPL_LOCK = threading.Lock()
 MARK = [(16 * k + 8, 0x3C, (16 * k + 8) ^ 0xA5) for k in range(16)]
 
-def render(region, field, sc_key, title, valid, run, model, unit, marker, cont=None, cont_lvls=None, cont_fmt='%d', barbs=None, note=None, caption=None, icons=None, cont_fine=False):
+def render(region, field, sc_key, title, valid, run, model, unit, marker, cont=None, cont_lvls=None, cont_fmt='%d', barbs=None, note=None, caption=None, icons=None, cont_fine=False, special_levels=None):
     sc = styles.SC[sc_key]; cols = [styles.hex2rgb(c) for c in sc['colors']]; n = len(cols)
     k = classify(field, sc['edges'])
     pal = np.array(cols + [(255, 255, 255)], dtype=np.uint8)          # -1 → سفید (بدون داده / بدون پدیده)
@@ -1082,6 +1087,8 @@ def render(region, field, sc_key, title, valid, run, model, unit, marker, cont=N
         X, Y = np.meshgrid(np.arange(FX0, FX1 + 1), np.arange(FY0, FY1 + 1))
         if cont is not None:
             cg = gaussian_filter(np.nan_to_num(cont, nan=np.nanmean(cont)), 2)
+            if special_levels and cont_lvls is not None:
+                cont_lvls = [v for v in cont_lvls if v not in special_levels]
             if cont_fine or (cont_lvls is not None and len(cont_lvls) > 1 and abs(float(cont_lvls[1]) - float(cont_lvls[0])) <= 1.0):
                 cs = ax.contour(X, Y, cg, levels=cont_lvls, colors='k', linewidths=0.45)
                 ax.clabel(cs, fmt=cont_fmt, fontsize=6, inline=True, inline_spacing=2)
@@ -1090,6 +1097,8 @@ def render(region, field, sc_key, title, valid, run, model, unit, marker, cont=N
             else:
                 cs = ax.contour(X, Y, cg, levels=cont_lvls, colors='k', linewidths=0.9)
                 ax.clabel(cs, fmt=cont_fmt, fontsize=7, inline=True)
+            if special_levels:
+                draw_marks(ax, X, Y, cont, special_levels, 2)
         if barbs is not None:
             bu, bv = barbs; st = 34
             ax.barbs(X[st // 2::st, st // 2::st], Y[st // 2::st, st // 2::st], bu[st // 2::st, st // 2::st], -bv[st // 2::st, st // 2::st],
@@ -1629,10 +1638,13 @@ class Engine:
                 if s.mm and rk in ('iran', 'fars', 'me'): s.mm.sink(mkey, rk, pid, run, vt, field, extra)
                 if s.sink_only: continue                         # r115: فقط برای مالتی‌مدل؛ نقشهٔ تک‌مدل را job مدل می‌سازد
                 if P.get('skip_empty') and not (np.nanmax(field) >= 0.1): continue
+                styles_ = contour_marks(pid) if extra.get('cont') is not None else {}
+                if styles_:
+                    extra = dict(extra, special_levels=styles_)
                 if rk in ('me', 'eu'):
                     mo = P.get('me') or {}; sck = mo.get('sc', P['sc'])
                     if mo.get('k', 1.0) != 1.0: field = field * mo['k']
-                    png, lines = render_me(R, field, sck, **{k: v for k, v in extra.items() if k in ('cont', 'cont_lvls', 'cont_fmt', 'barbs', 'stream', 'lows', 'bold', 'cont_fine')})
+                    png, lines = render_me(R, field, sck, **{k: v for k, v in extra.items() if k in ('cont', 'cont_lvls', 'cont_fmt', 'barbs', 'stream', 'lows', 'bold', 'cont_fine', 'special_levels')})
                     rid_ = f'{run:%Y%m%d%H}'; s.up.put(mkey, rid_, fname, png, dict(r=rk, m=mkey, p=pid, s=lead, v=f'{vt:%Y%m%d%H}'))
                     if lines: s.up.put(mkey, rid_, f'{rk}/{pid}L_{vt:%Y%m%d%H}.webp', lines, dict(r=rk, m=mkey, p=pid + 'L', s=lead, v=f'{vt:%Y%m%d%H}'))
                     if extra.get('hl') is not None:                       # r63: لایهٔ مراکز L/H (شفاف، قابل روشن/خاموش در سایت)
@@ -1935,7 +1947,8 @@ class Engine:
         if pid == 'z500a':
             g = d.get('geopotential_height_500hPa'); C = z500_clim_at(R, vt)
             if g is None or C is None: return None
-            Z = I(g); return ((Z - C) / 10, dict(cont=Z / 10, cont_lvls=np.arange(480, 620, 1), bold=580, cont_fine=True))
+            Z = I(g); z_dam = Z / 10
+            return ((Z - C) / 10, dict(cont=z_dam, cont_lvls=np.arange(480, 620, 1), cont_fine=True, hl=(500, z_dam, None)))
         if pid in ('z850a', 'z700a'):
             L = int(pid[1:4]); g = d.get(f'geopotential_height_{L}hPa'); C = z_clim_at(R, vt, L)
             if g is None or C is None: return None
@@ -1944,7 +1957,7 @@ class Engine:
                 hs = src.hsurf()
                 if hs is not None: bg = I(hs) >= Z; A = np.where(bg, np.nan, A).astype(np.float32); Zc = np.where(bg, np.nan, Zc).astype(np.float32)
             except Exception: pass
-            return (A, dict(cont=Zc, cont_lvls=(np.arange(100, 180, 1) if L == 850 else np.arange(250, 340, 1)), cont_fine=True))
+            return (A, dict(cont=Zc, cont_lvls=(np.arange(100, 180, 1) if L == 850 else np.arange(250, 340, 1)), cont_fine=True, hl=(L, Zc, None)))
         if pid == 'mslpa':
             if 'pressure_msl' not in d: return None
             C = slp_clim_at(R, vt)
@@ -1954,7 +1967,7 @@ class Engine:
             g = d.get('geopotential_height_500hPa')
             if g is None or 'pressure_msl' not in d: return None
             M_ = I(d['pressure_msl']); T_ = (I(g) - (M_ - 1000.0) * 8.0) / 10.0            # تقریب هیپسومتریک؛ ۱۰۰۰ هکتوپاسکال از MSLP
-            return (T_, dict(cont=T_, cont_lvls=np.arange(468, 612, 6), bold=540, note='1000 hPa height approximated from MSLP (8 m/hPa)'))
+            return (T_, dict(cont=T_, cont_lvls=np.arange(468, 612, 6), note='1000 hPa height approximated from MSLP (8 m/hPa)'))
         if pid in ('thk8550', 'thk7050', 'thk8570'):
             hi, lo = {'thk8550': (850, 500), 'thk7050': (700, 500), 'thk8570': (850, 700)}[pid]
             a, b = d.get(f'geopotential_height_{hi}hPa'), d.get(f'geopotential_height_{lo}hPa')

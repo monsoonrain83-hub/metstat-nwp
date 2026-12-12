@@ -29,9 +29,11 @@ def find_centers(f, kind, ps=None, pxd=PXD):
     خروجی: فهرست (نوع 'L'|'H'، x، y در پیکسل کاشی، مقدار، برجستگی)."""
     f = np.asarray(f, np.float32)
     if not np.isfinite(f).any(): return []
-    fill = float(np.nanmean(f)); g = np.nan_to_num(f, nan=fill)
-    g = g[::DEC, ::DEC]; p = pxd / DEC
-    g = gaussian_filter(g, SIG * p); h, w = g.shape
+    raw=f[::DEC, ::DEC]; valid=np.isfinite(raw); p=pxd/DEC
+    support=gaussian_filter(valid.astype(np.float32),SIG*p)
+    smoothed=gaussian_filter(np.where(valid,raw,0),SIG*p)
+    fill=float(np.nanmean(f))
+    g=np.divide(smoothed,support,out=np.full_like(smoothed,fill),where=support>.80); h,w=g.shape
     r = max(1, int(round(RAD * p))); win = 2 * r + 1; thr = THR[kind]
     mn = minimum_filter(g, size=win, mode='nearest'); mx = maximum_filter(g, size=win, mode='nearest')
     cand = [('L', y, x) for y, x in zip(*np.nonzero(g == mn))] + [('H', y, x) for y, x in zip(*np.nonzero(g == mx))]
@@ -40,6 +42,8 @@ def find_centers(f, kind, ps=None, pxd=PXD):
     for t, y, x in cand:
         if not (mg <= x < w - mg and mg <= y < h - mg): continue
         ys = np.clip(np.round(y + rr * np.sin(ang)).astype(int), 0, h - 1); xs = np.clip(np.round(x + rr * np.cos(ang)).astype(int), 0, w - 1)
+        if not valid[y,x] or support[y,x]<.95 or not np.all(valid[ys,xs] & (support[ys,xs]>.90)):
+            continue
         ring = float(g[ys, xs].mean()); v = float(g[y, x]); prom = (ring - v) if t == 'L' else (v - ring)
         if prom < thr: continue
         if ps is not None and isinstance(kind, int):
