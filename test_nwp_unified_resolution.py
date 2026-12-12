@@ -1,6 +1,9 @@
 import unittest
+from io import BytesIO
+import json
 from datetime import datetime, timedelta, timezone
 from nwp_unified_resolution import select_frame_source
+from icon_end_gate import inspect_pacc_completion, missing_primary_rain, REGIONS
 
 class UnifiedSourcePolicyTests(unittest.TestCase):
     def setUp(self):
@@ -67,5 +70,62 @@ class UnifiedSourcePolicyTests(unittest.TestCase):
         self.assertEqual(a.run_utc,self.run)
         with self.assertRaises(ValueError):
             select_frame_source('ecmwf','  ',local,local,lambda *args: True)
+
+R='2026121118'
+OLD='2026121112'
+
+def _ifs_inventory(model,run=R,missing=frozenset()):
+    start=datetime.strptime(run,'%Y%m%d%H')
+    horizon=144 if run.endswith(('06','18')) else 360
+    rows=[{'m':model,'r':r,'p':p,'s':h,'v':(start+timedelta(hours=h)).strftime('%Y%m%d%H')}
+          for r in REGIONS for p,first in {'pacc':6,'p6':6,'p24':24}.items()
+          for h in range(first,horizon+1,6) if (r,p,h) not in missing]
+    return {'models':{model:{'run':run,'status':'complete'}},'items':rows}
+
+class IFSCompletionGuardTests(unittest.TestCase):
+    def transport(self,catalog):
+        return lambda req,timeout:BytesIO(json.dumps(catalog).encode())
+    def inspect(self,catalog,model='ecmwf',run=R,regions=REGIONS):
+        return inspect_pacc_completion('https://example.invalid',model,run,regions,
+                                       get=self.transport(catalog))
+    def test_complete_genuine_18z_both_resolutions(self):
+        for model in ('ecmwf','ecmwf9'):
+            self.assertTrue(self.inspect(_ifs_inventory(model),model)[0])
+    def test_short_run_must_not_need_360_hours(self):
+        self.assertTrue(self.inspect(_ifs_inventory('ecmwf'))[0])
+    def test_exact_12z_does_need_360_hours(self):
+        one=_ifs_inventory('ecmwf9',OLD,{('iran','p24',360)})
+        self.assertEqual(missing_primary_rain(one,OLD,'ecmwf9')['iran/p24'],[360])
+        self.assertFalse(self.inspect(one,'ecmwf9',OLD)[0])
+    def test_total_rain_does_not_cover_missing_p6_p24(self):
+        missing={('fars','p24',114),('me','p6',60)}
+        yes,why=self.inspect(_ifs_inventory('ecmwf',missing=missing))
+        self.assertFalse(yes)
+        self.assertIn('fars/p24:114',why)
+        self.assertIn('me/p6:60',why)
+    def test_wrong_cycle_rows_never_count(self):
+        c=_ifs_inventory('ecmwf')
+        for item in c['items']:
+            if item['p']=='p24': item['run']=OLD
+        self.assertFalse(self.inspect(c)[0])
+        self.assertFalse(self.inspect(_ifs_inventory('ecmwf',OLD))[0])
+    def test_wrong_valid_time_duplicate_not_cover_first_gap(self):
+        c=_ifs_inventory('ecmwf',missing={('iran','p24',24)})
+        x={'m':'ecmwf','r':'iran','p':'p24','s':24,'v':'2026121219'}
+        c['items'] += [x,x]
+        self.assertEqual(missing_primary_rain(c,R,'ecmwf')['iran/p24'],[24])
+    def test_partial_regions_never_sign_global_completion(self):
+        self.assertEqual(self.inspect(_ifs_inventory('ecmwf'),regions=('iran',)),(False,'partial regional job'))
+
+    def test_another_shard_cannot_complete_its_siblings(self):
+        # The 18Z 28km publication initially had complete totals but moving
+        # rainfall maps lagged: p24 capped at 108h, p6 at 54h over some regions.
+        gaps = {(r, p, h) for r in REGIONS
+                for p, first in (('p6', 60), ('p24', 114))
+                for h in range(first, 145, 6)}
+        early = _ifs_inventory('ecmwf', missing=gaps)
+        self.assertFalse(self.inspect(early)[0])
+        self.assertTrue(self.inspect(_ifs_inventory('ecmwf'))[0])
+
 
 if __name__ == '__main__': unittest.main()
