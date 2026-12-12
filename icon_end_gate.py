@@ -1,4 +1,5 @@
 """Coverage gate for ICON, GFS, GFS25 and GEM model-wide 'complete' status across publisher shards."""
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime,timedelta
 import json
 from urllib.request import Request,urlopen
@@ -69,6 +70,50 @@ def missing_gfs25_height(catalog: dict, run: str) -> dict[str, list[int]] | None
     return {region:[lead for lead in GFS25_HEIGHT_LEADS if (region,lead) not in seen]
             for region in GFS25_REGIONS}
 
+def missing_gfs_products(catalog, run):
+    """Allow GFS completion only after rain and 2 m temperature reach their configured horizon."""
+    if (catalog.get("models") or {}).get("gfs",{}).get("run") != run:
+        return None
+    start=datetime.strptime(run,"%Y%m%d%H")
+    horizon=MODEL_HORIZONS["gfs"][run[-2:]]
+    leads={p:tuple(range(lo,horizon+1,6)) for p,lo in PRIMARY_RAIN_START.items()}
+    leads["t2m"]=tuple(range(0,121,3))+tuple(range(126,horizon+1,6))
+    vtimes={h:(start+timedelta(hours=h)).strftime("%Y%m%d%H") for h in leads["t2m"]}
+    seen=set()
+    for row in catalog.get("items") or []:
+        if row.get("m")!="gfs" or row.get("run",run)!=run or row.get("r") not in REGIONS or row.get("p") not in leads:
+            continue
+        h=row.get("s")
+        if type(h) is int and h in vtimes and row.get("v")==vtimes[h]:
+            seen.add((row["r"],row["p"],h))
+    return {f"{r}/{p}":[h for h in expected if (r,p,h) not in seen] for r in REGIONS for p,expected in leads.items()}
+
+def verify_gfs_tail_files(host,run,get=urlopen):
+    """A catalog row alone is not proof that a forecast tile can be opened."""
+    start=datetime.strptime(run,"%Y%m%d%H")
+    horizon=MODEL_HORIZONS["gfs"][run[-2:]]
+    valid=(start+timedelta(hours=horizon)).strftime("%Y%m%d%H")
+    tasks=[(region,product) for region in REGIONS for product in ("p6","p24","t2m")]
+    def probe(task):
+        region,product=task
+        ext="webp" if region=="me" else "png"
+        url=f"{host.rstrip('/')}/data/nwp/gfs/{run}/{region}/{product}_{valid}.{ext}"
+        req=Request(url,headers={"Range":"bytes=0-15","User-Agent":"MetStat-model-completion/2"})
+        try:
+            with get(req,timeout=4) as f:
+                if f.geturl()!=url or f.status not in (200,206):
+                    return False
+                h=f.read(16)
+        except (OSError,ValueError,AttributeError):
+            return False
+        if ext=="png":
+            return len(h)==16 and h[:8]==b"\x89PNG\r\n\x1a\n" and h[12:16]==b"IHDR"
+        return (len(h)==16 and h[:4]==b"RIFF" and h[8:12]==b"WEBP"
+                and h[12:16] in (b"VP8 ",b"VP8L",b"VP8X"))
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        checked=list(pool.map(probe,tasks))
+    return [f"{region}/{product}:+{horizon}h" for (region,product),ok in zip(tasks,checked) if not ok]
+
 def inspect_pacc_completion(host,model,run,regions,get=urlopen):
     if model not in MODEL_HORIZONS:
         return False,"unverified model horizon"
@@ -85,6 +130,8 @@ def inspect_pacc_completion(host,model,run,regions,get=urlopen):
             gaps=missing_primary_rain(catalog,run,model)
         elif model=="gfs25":
             gaps=missing_gfs25_height(catalog,run)
+        elif model=="gfs":
+            gaps=missing_gfs_products(catalog,run)
         else:
             gaps=missing_pacc(catalog,run,model)
     except (ValueError,TypeError,AttributeError,KeyError,OSError):
@@ -94,6 +141,10 @@ def inspect_pacc_completion(host,model,run,regions,get=urlopen):
     n=sum(map(len,gaps.values()))
     if n:
         return False,", ".join(f"{r}:{v[0]}…{v[-1]}h ({len(v)} missing)" for r,v in gaps.items() if v)
+    if model=="gfs":
+        missing_files=verify_gfs_tail_files(host,run,get)
+        if missing_files:
+            return False,"catalog complete but image not verified: "+", ".join(missing_files)
     return True,"required catalog coverage present"
 
 
