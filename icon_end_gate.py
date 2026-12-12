@@ -100,3 +100,49 @@ def inspect_pacc_completion(host,model,run,regions,get=urlopen):
 def inspect_icon_completion(host,run,regions,get=urlopen):
     """Compatibility helper for historical ICON probes."""
     return inspect_pacc_completion(host,"icon",run,regions,get)
+
+
+UKMO_TERMINAL=168
+UKMO_START={"p6":6,"p24":24,"pacc":6,"t2m":0,"z500":0}
+
+def missing_ukmo_coverage(catalog, run):
+    """Match the full six-hour output contract, including gaps before the tail."""
+    current=(catalog.get("models") or {}).get("ukmo",{})
+    if current.get("run") != run:
+        return None
+    if not isinstance(run,str) or len(run)!=10 or run[-2:] not in ("00","12"):
+        raise ValueError("UKMO full cycles only")
+    ref=datetime.strptime(run,"%Y%m%d%H")
+    targets={h:(ref+timedelta(hours=h)).strftime("%Y%m%d%H") for h in range(0,UKMO_TERMINAL+1,6)}
+    expected={(r,k,h) for r in REGIONS for k,start in UKMO_START.items() for h in range(start,UKMO_TERMINAL+1,6)}
+    seen=set()
+    for row in catalog.get("items") or []:
+        if not isinstance(row,dict) or row.get("m")!="ukmo" or row.get("run",run)!=run:continue
+        h=row.get("s")
+        if type(h) is not int or h not in targets or row.get("v")!=targets[h]:continue
+        key=(row.get("r"),row.get("p"),h)
+        if key in expected:seen.add(key)
+    return sorted(expected-seen)
+
+
+def inspect_ukmo_terminal(host, run, regions, get=urlopen):
+    if not set(REGIONS)<=set(regions):
+        return False,"partial regional UKMO job"
+    request=Request(host.rstrip("/")+"/model_catalog.php",
+        headers={"Cache-Control":"no-cache","Accept":"application/json","User-Agent":"MetStat-model-completion/2"})
+    try:
+        with get(request,timeout=12) as f: body=f.read(MAX_MANIFEST+1)
+        if len(body)>MAX_MANIFEST:
+            return False,"catalog response too large"
+        gaps=missing_ukmo_coverage(json.loads(body),run)
+    except (ValueError,TypeError,AttributeError,KeyError,OSError):
+        return False,"catalog unavailable or invalid"
+    if gaps is None:return False,"catalog has another UKMO cycle"
+    if gaps:return False,f"{len(gaps)} UKMO regional maps missing; latest missing lead +{max(h for _,_,h in gaps)}h"
+    return True,"required UKMO coverage through +168h is listed"
+
+
+def ukmo_exit_code(base, models, hosting_loop, state):
+    """Only the designated long-running UKMO publishing job can fail this check."""
+    if base or models != ["ukmo"] or not hosting_loop: return base
+    return 0 if getattr(state,"ended",False) else 4
