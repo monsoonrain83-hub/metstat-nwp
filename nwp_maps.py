@@ -1442,6 +1442,35 @@ def scales_payload():
 
 def leads(vts, run): return [int(round((v - run).total_seconds() / 3600)) for v in vts]
 
+def select_mm_cycle(runs, active=None):
+    """Select only an advertised 00/12Z run for a MultiModel-only worker.
+
+    A 06/18Z standalone cycle may appear before the shared run finishes.
+    Use the immediately preceding common cycle only when this same source
+    explicitly advertises it. Never relabel off-cycle fields or go backwards.
+    """
+    exact = []
+    for meta in runs:
+        try:
+            stamp = meta['reference_time']
+            if not isinstance(stamp, str) or len(stamp) < 16:
+                continue
+            t = datetime.fromisoformat(stamp)
+        except (KeyError, TypeError, ValueError):
+            continue
+        if t.utcoffset() not in (None, timedelta(0)) or t.minute or t.second or t.microsecond:
+            continue
+        exact.append((t.replace(tzinfo=UTC), meta))
+    if not exact:
+        return None
+    latest = max(t for t, _ in exact)
+    if latest.hour not in (0, 6, 12, 18):
+        return None
+    target = latest - timedelta(hours=latest.hour % 12)
+    if active is not None and target < active:
+        return None
+    return next((meta for t, meta in exact if t == target), None)
+
 class Engine:
     def __init__(s, a):
         s.a = a; s.state = {}; s.fs = None; s.mm = None; s.sink_only = False
@@ -1472,7 +1501,12 @@ class Engine:
         M = MODELS[mkey]; S, runs = s.pick_dom(mkey)
         if not S: log(f'{M["name"]}: اطلاعات اجرا در دسترس نیست'); return False
         if getattr(S, 'bad', False): return False
-        meta = max(runs, key=lambda j: j['reference_time'])
+        if s.sink_only and not M.get('only_cyc'):
+            active = s.state.get(mkey)
+            meta = select_mm_cycle(runs, getattr(active, 'run', None))
+            if meta is None: return False
+        else:
+            meta = max(runs, key=lambda j: j['reference_time'])
         run = datetime.strptime(meta['reference_time'][:16], '%Y-%m-%dT%H:%M').replace(tzinfo=UTC)
         if M.get('only_cyc') and run.hour not in M['only_cyc']:        # r68: فقط ران ۰۰ و ۱۲ (۰۶ و ۱۸ دیر می‌رسند و با ران بعدی همپوشانی پیدا می‌کنند)
             r0 = run; run = run.replace(hour=max(h for h in M['only_cyc'] if h <= run.hour), minute=0)
