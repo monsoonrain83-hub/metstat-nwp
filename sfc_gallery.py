@@ -9,7 +9,8 @@ from tempfile import TemporaryDirectory
 from datetime import datetime, timezone
 from seasonal_upload import upload
 from seasonal_gallery_pack import (GALLERY_KINDS, LANGUAGES, PARAMETERS,
-                                   validate_pack, validate_gallery, validate_rendered_images)
+                                   RESULT_PATHS, result_pair_fingerprint,
+                                   validate_gallery, validate_rendered_images, verify_gallery_inputs)
 from playwright.sync_api import sync_playwright
 from seasonal_gallery_checkpoint import GalleryCheckpoint, checked_image, fingerprint, HEX
 
@@ -60,6 +61,7 @@ def capture(staged):
     smoke = '--smoke' in sys.argv
     checkpoint_dir = os.getenv('SFC_CHECKPOINT_DIR')
     profile = os.getenv('SFC_RENDER_PROFILE', '')
+    pack_dir = os.getenv('SFC_PACK_DIR')
     if (smoke or checkpoint_dir) and (os.getenv('MX_HOST') or os.getenv('MX_KEY')):
         raise ValueError('Smoke and checkpoint runs must be staging-only')
     if checkpoint_dir and not HEX.fullmatch(profile):
@@ -73,24 +75,18 @@ def capture(staged):
     if not inputs.get('fc', {}).get('z') or inputs['fc'].get('mock'):
         raise ValueError('Missing SEAS forecast')
     catalog = {'version': 0 if smoke else 1, 'image_contract': 1, 'source_sha256': source_hash, 'built': datetime.now(timezone.utc).isoformat(), 'issued': issued, 'run': inputs['fc']['start'], 'products': {}}
-    pack_dir = os.getenv('SFC_PACK_DIR')
-    packs = {}
-    pack_bytes = []
-    for p in PARAMETERS:
-        filename = f'sfc_result_{p}.json'
-        raw = (Path(pack_dir) / filename).read_bytes() if pack_dir else read(BASE + filename)
-        pack_bytes.append(raw)
-        packs[p] = json.loads(raw)
-        validate_pack(packs[p], p, issued)
-    for par, pack in packs.items():
-        if pack['issued'].replace('.000Z','Z') != issued.replace('.000Z','Z') or pack['par'] != par or len(pack['T']) != 5:
-            raise ValueError('Incomplete or mismatched product ' + par)
+    def read_result(filename):
+        return (Path(pack_dir) / filename).read_bytes() if pack_dir else read(BASE + filename)
+    pack_bytes = {p: read_result(RESULT_PATHS[p]) for p in PARAMETERS}
+    packs = {p: json.loads(raw) for p, raw in pack_bytes.items()}
+    result_hash = result_pair_fingerprint(packs, issued)
+    catalog['result_pair_sha256'] = result_hash
     seen_images = set()
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=os.getenv('CHROME_BIN') or None)
         checkpoint = GalleryCheckpoint(checkpoint_dir, fingerprint([
             b'sfc-gallery/checkpoint-v1;viewport=1200x900', profile.encode(), browser.version.encode(),
-            index_data, era_data, *pack_bytes, RENDER_VIEW.encode(), Path(__file__).read_bytes()
+            index_data, era_data, *pack_bytes.values(), RENDER_VIEW.encode(), Path(__file__).read_bytes()
         ])) if checkpoint_dir else None
         for lang in LANGUAGES:
             products = catalog['products'][lang] = {}
@@ -151,9 +147,8 @@ def capture(staged):
             page.close()
         browser.close()
     def verify_inputs():
-        current = hashlib.sha256(read(BASE + 'sfc_idx.json') + read(BASE + 'era5_iran.json')).hexdigest()
-        if current != source_hash:
-            raise RuntimeError('Inputs changed; leaving the live gallery pointer unchanged')
+        verify_gallery_inputs(lambda: read(BASE + 'sfc_idx.json') + read(BASE + 'era5_iran.json'),
+                              read_result, source_hash, result_hash, issued)
     commit_gallery(staged, catalog, verify_inputs, publish, smoke=smoke)
 
 def main():

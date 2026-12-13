@@ -6,7 +6,7 @@ import sys
 from urllib.error import HTTPError
 from urllib.request import urlopen, Request
 from seasonal_upload import validate_json, upload, check_live_index
-from seasonal_gallery_pack import gallery_needs_rebuild
+from seasonal_gallery_pack import PARAMETERS, RESULT_PATHS, gallery_needs_rebuild, result_pair_fingerprint
 import time
 
 BASE = 'https://wtafkik.ir/online/data/'
@@ -54,7 +54,24 @@ else:
         gallery = {}
     current = inputs.get('fc',{}).get('start') or [0,0]
     refresh = models['ecmwfseas'].get('status') == 'complete' and current < target
-    build = gallery_needs_rebuild(gallery, inputs, source_hash, datetime.now(timezone.utc),
-                                  refresh=refresh, manual=os.getenv('MANUAL') == 'true')
+    manual = os.getenv('MANUAL') == 'true'
+    if refresh or manual:
+        # A manual run or a new official input may precede the daily pair.
+        # The already configured renderer computes and validates a current pair.
+        build = True
+    else:
+        try:
+            pair = {p: get('sfc/' + RESULT_PATHS[p]) for p in PARAMETERS}
+            result_hash = result_pair_fingerprint(pair, inputs['issued'])
+        except HTTPError as e:
+            if e.code != 404:
+                raise
+            result_hash = None
+        except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
+            result_hash = None
+        # Missing, mixed-issuance, or incomplete public results cannot make a
+        # gallery look current. A transport error is reported, not masked.
+        build = gallery_needs_rebuild(gallery, inputs, source_hash, datetime.now(timezone.utc),
+                                      result_pair_hash=result_hash)
     with open(os.environ['GITHUB_OUTPUT'],'a') as f:
         print('refresh='+str(refresh).lower(), 'build='+str(build).lower(), sep='\n',file=f)

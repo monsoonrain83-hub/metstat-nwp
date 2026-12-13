@@ -1,5 +1,7 @@
 """Checks for same-issuance seasonal gallery inputs and complete outputs."""
 from datetime import datetime
+from hashlib import sha256
+import json
 import re
 
 def validate_pack(pack, parameter, issued):
@@ -28,6 +30,36 @@ LANGUAGES = ('fa', 'en')
 PARAMETERS = ('prcp', 'tmean')
 MAP_NAME = re.compile(r'g_[a-f0-9]{32}')
 
+RESULT_PATHS = {p: f"sfc_result_{p}.json" for p in PARAMETERS}
+
+def result_pair_fingerprint(packs, issued):
+    """Identify what maps are based on without rebuilding on a clock-only refresh."""
+    if set(packs) != set(PARAMETERS):
+        raise ValueError("Both seasonal results are required")
+    clean = {}
+    months = None
+    for par in PARAMETERS:
+        item = packs[par]
+        validate_pack(item, par, issued)
+        axis = [row["t"] for row in item["T"]]
+        if months is not None and months != axis:
+            raise ValueError("Precipitation and temperature cover different months")
+        months = axis
+        # A scheduled replay can only change the daily build time. Keep all
+        # other provenance, members, values, locations and validity in the hash.
+        clean[par] = {k: v for k, v in item.items() if k != "built"}
+    blob = json.dumps(clean, sort_keys=True, ensure_ascii=False,
+                      separators=(",", ":"), allow_nan=False).encode("utf-8")
+    return sha256(b"metstat:seasonal-gallery-result-pair:v1\0" + blob).hexdigest()
+
+def verify_gallery_inputs(read_source, read_result, source_hash, result_hash, issued):
+    actual_source = sha256(read_source()).hexdigest()
+    if actual_source != source_hash:
+        raise RuntimeError("Forecast inputs changed; leaving the live gallery pointer unchanged")
+    pairs = {par: json.loads(read_result(RESULT_PATHS[par])) for par in PARAMETERS}
+    if result_pair_fingerprint(pairs, issued) != result_hash:
+        raise RuntimeError("Forecast results changed; leaving the live gallery pointer unchanged")
+
 def utc_instant(value):
     if not isinstance(value, str):
         raise ValueError('Expected a calendar timestamp')
@@ -46,6 +78,9 @@ def validate_gallery(catalog, *, now=None):
     source = catalog.get('source_sha256')
     if not isinstance(source, str) or not re.fullmatch(r'[a-f0-9]{64}', source):
         raise ValueError('Missing seasonal source fingerprint')
+    pair = catalog.get('result_pair_sha256')
+    if not isinstance(pair, str) or not re.fullmatch(r'[a-f0-9]{64}', pair):
+        raise ValueError('Missing seasonal result-pair fingerprint')
     run = catalog.get('run')
     if (not isinstance(run, list) or len(run) != 2 or
         any(type(x) is not int for x in run) or not (1900 <= run[0] <= 2200 and 1 <= run[1] <= 12)):
@@ -85,12 +120,13 @@ def validate_gallery(catalog, *, now=None):
                     names.add(name)
     return names
 
-def gallery_needs_rebuild(gallery, inputs, source_hash, now, *, refresh=False, manual=False):
+def gallery_needs_rebuild(gallery, inputs, source_hash, now, *, result_pair_hash, refresh=False, manual=False):
     if refresh or manual:
         return True
     try:
         validate_gallery(gallery, now=now)
-        return (gallery['source_sha256'] != source_hash or gallery['issued'] != inputs['issued']
+        return (gallery['source_sha256'] != source_hash or gallery['result_pair_sha256'] != result_pair_hash
+                or gallery['issued'] != inputs['issued']
                 or gallery['run'] != inputs['fc']['start'])
     except (ValueError, TypeError, KeyError, OverflowError):
         return True

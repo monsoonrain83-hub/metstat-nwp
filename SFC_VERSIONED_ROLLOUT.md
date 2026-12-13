@@ -103,3 +103,18 @@ use the same private lock; no public rollback action is exposed.
    trusted library copy. No API key, public HTTP rollback, or change to
    daily NWP loaders is required. Durable recovery is not enabled merely
    by putting this source on GitHub.
+
+
+## Same-input gallery rebuilds
+
+The catalog now records the validated precipitation/temperature result pair,
+separately from the input index and ERA5 fingerprint. It checks both sources
+and the result pair immediately before writing immutable images and again before
+switching the gallery. A numerical, member, method, or coverage change with the
+same issuance triggers a build; a change to the daily build clock alone does
+not. An older public index missing this pair identity is rebuilt, not migrated
+in place. For the existing locally precomputed pair path, the same files supplied
+by the workflow are re-read; the workflow does not substitute a live result.
+Never schedule or publish this change merely to
+test a candidate; the corrected pair, complete 260-image render, and rollback
+have separate release gates.
