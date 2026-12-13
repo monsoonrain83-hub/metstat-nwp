@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """r130 — سونداژ مشاهده‌ای (رادیوسوند) ایستگاه‌های ایران از دانشگاه وایومینگ.
 هر اجرا: برای هر ایستگاه، ۴ نوبت آخر (۰۰ و ۱۲ UTC در ۲ روز اخیر) را می‌گیرد، متن جدول را (بدون HTML) نگه می‌دارد
-و همه را با یک POST به nwp_upload.php?a=sndput می‌فرستد. ایستگاه/نوبتِ بدون داده بی‌صدا رد می‌شود.
+نسخهٔ منتشرشده را با دریافت تازه ادغام می‌کند تا نبود موقت داده، سونداژ معتبر را حذف نکند.
 استفاده:  python wyoming_fetch.py --host https://wtafkik.ir/online --key KEY      (بدون --host فقط در پوشهٔ out می‌نویسد)
 """
 import argparse, html, json, re, sys, time, datetime as dt
@@ -19,8 +19,13 @@ def table_text(page: str):
     m = re.search(r'<pre[^>]*>(.*?)</pre>', page, re.S | re.I)
     if not m: return None
     t = html.unescape(re.sub(r'<[^>]+>', '', m.group(1))).strip('\n')
-    if 'PRES' not in t or len(re.findall(r'^\s*\d{3,4}\.\d', t, re.M)) < 8: return None
+    if not valid_table(t): return None
     return t
+
+def valid_table(text):
+    return (isinstance(text, str) and 'PRES' in text
+            and sum(bool(re.match(r'^\s*\d{3,4}\.\d', ln)) for ln in text.splitlines()) >= 8
+            and 200 <= len(text.encode('utf-8')) <= 40000)
 
 URL_NEW = 'https://weather.uwyo.edu/wsgi/sounding'
 DIAG = {}   # r138: دلیل شکست هر ایستگاه (برای لاگ)
@@ -50,14 +55,21 @@ def fetch_one(s, stn, when):
         time.sleep(1.0)
     return None
 
+STAMP = '%Y-%m-%d %HZ'
+GENERATED = '%Y-%m-%d %H:%MZ'
+CADENCE = dt.timedelta(hours=12)
+SOURCE_GRACE = dt.timedelta(minutes=90)
+
+def source_slots(now, days=2):
+    # The workflow starts at 01:40/13:40 UTC. Use actual minutes so it
+    # probes the intended 00Z/12Z slot; a missing report is not a publication.
+    cutoff = now - SOURCE_GRACE
+    newest = cutoff.replace(hour=(cutoff.hour // 12)*12, minute=0, second=0, microsecond=0)
+    return [newest - i*CADENCE for i in range(min(4, 2*(days+1)))]
+
 def run(days=2, only=None):
-    now = dt.datetime.now(dt.timezone.utc).replace(minute=0, second=0, microsecond=0)
-    times = []
-    for d in range(days + 1):
-        for h in (12, 0):
-            t = (now - dt.timedelta(days=d)).replace(hour=h)
-            if t <= now - dt.timedelta(hours=2): times.append(t)
-    times = sorted(set(times), reverse=True)[:4]
+    now = dt.datetime.now(dt.timezone.utc).replace(second=0, microsecond=0)
+    times = source_slots(now, days)
     s = requests.Session(); s.headers['User-Agent'] = 'MetStat-sounding/1.0 (wtafkik.ir)'
     out = []
     for stn, fa, en in STATIONS:
@@ -65,22 +77,149 @@ def run(days=2, only=None):
         runs = []
         for t in times:
             tx = fetch_one(s, stn, t)
-            if tx: runs.append({'t': t.strftime('%Y-%m-%d %HZ'), 'f': f'{stn}_{t:%Y%m%d%H}.txt', 'txt': tx})
+            if tx: runs.append({'t': t.strftime(STAMP), 'f': f'{stn}_{t:%Y%m%d%H}.txt', 'txt': tx})
             time.sleep(1.0)
         print(f'{stn} {en}: {len(runs)} sounding(s)' + ('' if runs else '  ← ' + DIAG.get(stn, '')))
         if runs: out.append({'id': stn, 'fa': fa, 'en': en, 'runs': runs})
-    return {'v': 1, 'generated': now.strftime('%Y-%m-%d %H:%MZ'), 'stations': out}
+    return {'v': 1, 'generated': now.strftime(GENERATED), 'stations': out}
+
+def parse_timestamp(value, fmt):
+    if not isinstance(value, str):
+        raise ValueError('invalid timestamp')
+    t = dt.datetime.strptime(value, fmt).replace(tzinfo=dt.timezone.utc)
+    if t.strftime(fmt) != value:
+        raise ValueError('noncanonical timestamp')
+    return t
+
+def snapshot_rows(document, fetched=False):
+    """Index and check the existing version-1 host format."""
+    if not isinstance(document, dict) or document.get('v') != 1:
+        raise ValueError('invalid snapshot version')
+    generated = parse_timestamp(document.get('generated'), GENERATED)
+    stations = document.get('stations')
+    if not isinstance(stations, list) or len(stations) > 60:
+        raise ValueError('invalid station inventory')
+    names = {}
+    rows = {}
+    for s in stations:
+        sid = s.get('id') if isinstance(s, dict) else None
+        if not isinstance(sid, str) or not re.fullmatch(r'[0-9]{5}', sid) or sid in names:
+            raise ValueError('invalid or duplicate station')
+        if not all(isinstance(s.get(k), str) and len(s[k]) <= 40 for k in ('fa', 'en')):
+            raise ValueError('invalid station names')
+        names[sid] = {k: s[k] for k in ('id', 'fa', 'en')}
+        runs = s.get('runs')
+        if not isinstance(runs, list) or not 1 <= len(runs) <= 8:
+            raise ValueError('invalid observations')
+        for r in runs:
+            t = parse_timestamp(r.get('t') if isinstance(r, dict) else None, STAMP)
+            filename = f'{sid}_{t:%Y%m%d%H}.txt'
+            if (r.get('f') != filename or t.hour not in (0, 12) or t > generated
+                    or (sid, t) in rows):
+                raise ValueError('invalid or duplicate observation identity')
+            if fetched and not valid_table(r.get('txt')):
+                raise ValueError(f'invalid newly fetched profile {filename}')
+            rows[sid, t] = r
+    return generated, names, rows
+
+def merge_snapshot(public, candidate, read_profile):
+    """Return a replacement snapshot only after assembling every retained report."""
+    current_stamp, old_names, old = snapshot_rows(public)
+    new_stamp, new_names, new = snapshot_rows(candidate, fetched=True)
+    if new_stamp < current_stamp:
+        raise ValueError('candidate predates the live catalogue')
+    if not new:
+        return None, 0
+    if any(t not in source_slots(new_stamp) for _, t in new):
+        raise ValueError('fresh observations outside the source window')
+    newest = max(t for _, t in old.keys() | new.keys())
+    oldest = newest - 3*CADENCE
+    merged = {}
+    retained = 0
+    changed = False
+    for sid, t in sorted(old.keys() | new.keys(), key=lambda k: (k[0], -k[1].timestamp())):
+        if t < oldest:
+            continue
+        key = sid, t
+        if key in new:
+            row = new[key]
+            if key not in old or read_profile(row['f']) != row['txt']:
+                changed = True
+        else:
+            row = dict(old[key])
+            row['txt'] = read_profile(row['f'])
+            if not valid_table(row['txt']):
+                raise ValueError(f'invalid published profile {row["f"]}')
+            retained += 1
+        if sid not in merged:
+            merged[sid] = {**(new_names.get(sid) or old_names[sid]), 'runs': []}
+        merged[sid]['runs'].append(row)
+    if not changed:
+        return None, retained
+    if len(merged) > 60:
+        raise ValueError('merged snapshot exceeds host station limit')
+    return {'v': 1, 'generated': candidate['generated'], 'stations': list(merged.values())}, retained
+
+def read_public(host, path, limit, absent=None):
+    url = host.rstrip('/') + '/data/soundings/' + path
+    # Public reads never carry the upload credential and never follow redirects.
+    with requests.get(url, headers={'Cache-Control': 'no-cache'}, timeout=(8, 15),
+                      allow_redirects=False, stream=True) as response:
+        if response.status_code == 404 and absent is not None:
+            return absent
+        if response.status_code != 200:
+            raise ValueError(f'{path}: HTTP {response.status_code}')
+        data = bytearray()
+        for part in response.iter_content(chunk_size=8192):
+            data.extend(part)
+            if len(data) > limit:
+                raise ValueError(f'{path}: oversized')
+    return data.decode('utf-8')
+
+def publish(host, key, candidate):
+    # A missing index is not assumed to be a clean installation: a reconfigured
+    # or failing public route must not silently cause a destructive replacement.
+    def live_index():
+        return json.loads(read_public(host, 'index.json', 512000))
+
+    def profile(name):
+        # A missing report can be repaired only if this same identity was fetched.
+        return read_public(host, name, 40000, absent='')
+
+    current = live_index()
+    replacement, retained = merge_snapshot(current, candidate, profile)
+    if replacement is None:
+        print('No changed observations; published snapshot kept')
+        return 0
+    if live_index() != current:
+        raise ValueError('the published snapshot changed; retry after the active publisher')
+    response = requests.post(host.rstrip('/') + '/nwp_upload.php?a=sndput', json=replacement,
+                             headers={'X-Upload-Key': key}, timeout=120, allow_redirects=False)
+    if response.status_code != 200 or not isinstance(result := response.json(), dict) or result.get('ok') is not True:
+        raise ValueError(f'upload not confirmed: HTTP {response.status_code}')
+    if result.get('stations') != len(replacement['stations']):
+        raise ValueError('upload station count not confirmed')
+    print(f'Published {len(replacement["stations"])} stations; retained {retained} in-window reports')
+    return 0
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('--host', default=''); ap.add_argument('--key', default=''); ap.add_argument('--out', default='soundings.json'); ap.add_argument('--only', default='')
     a = ap.parse_args()
-    J = run(only=set(filter(None, a.only.split(','))))
-    json.dump(J, open(a.out, 'w', encoding='utf8'), ensure_ascii=False)
-    if not J['stations']: print('هیچ سونداژی دریافت نشد؛ آپلود انجام نشد'); return 0
+    subset = set(filter(None, a.only.split(',')))
+    if a.host and subset:
+        ap.error('--only is local-only; a subset may not replace the site catalogue')
+    J = run(only=subset)
+    with open(a.out, 'w', encoding='utf-8') as output:
+        json.dump(J, output, ensure_ascii=False)
+    if not J['stations']:
+        print('هیچ سونداژی دریافت نشد؛ آپلود انجام نشد')
+        return 2 if a.host else 0
     if a.host:
-        r = requests.post(a.host.rstrip('/') + '/nwp_upload.php?a=sndput', json=J, headers={'X-Upload-Key': a.key}, timeout=120)
-        print('upload:', r.status_code, r.text[:200])
-        if r.status_code != 200: return 1
+        try:
+            return publish(a.host, a.key, J)
+        except (ValueError, requests.RequestException) as error:
+            print(f'Sounding publication not confirmed: {error}', file=sys.stderr)
+            return 2
     return 0
 
 if __name__ == '__main__': sys.exit(main())
