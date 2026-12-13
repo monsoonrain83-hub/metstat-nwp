@@ -57,10 +57,32 @@ async function sfOpenPublished(host) {
   try {
     catalog = await readJSON('online/data/sfc/gallery_latest.json');
     const products = catalog.products?.[language];
-    if (catalog.version !== 1 || !Number.isFinite(Date.parse(catalog.issued)) ||
-        !Array.isArray(catalog.run) || catalog.run.length !== 2 ||
-        !['prcp', 'tmean'].every(par => Array.isArray(products?.[par]) && products[par].length > 0 &&
-          products[par].every(row => typeof row.label === 'string' && Number.isFinite(Date.parse(row.validUntil)) && row.maps))) {
+    const kinds = ['c', 'mean', 'skill', ...Array.from({length: 10}, (_, i) => 'm' + (i + 1))];
+    const ids = new Set();
+    let axis;
+    const valid = ['prcp', 'tmean'].every(par => {
+      const rows = products?.[par];
+      if (!Array.isArray(rows) || rows.length !== 5) return false;
+      const previous = axis;
+      axis = [];
+      return rows.every((row, i) => {
+        const until = Date.parse(row?.validUntil);
+        if (!Number.isInteger(row?.t) || !Number.isFinite(until) || typeof row.label !== 'string' ||
+            !row.label.trim() || (i && (row.t <= axis[i-1][0] || until <= axis[i-1][1])) ||
+            (previous && (previous[i][0] !== row.t || previous[i][1] !== until)) ||
+            Object.keys(row.maps ?? {}).length !== kinds.length) return false;
+        axis.push([row.t, until]);
+        return kinds.every(kind => {
+          const name = row.maps?.[kind];
+          if (!/^g_[a-f0-9]{32}$/.test(name) || ids.has(name)) return false;
+          ids.add(name);
+          return true;
+        });
+      });
+    });
+    if (catalog.version !== 1 || catalog.image_contract !== 1 || !Number.isFinite(Date.parse(catalog.issued)) ||
+        !Number.isFinite(Date.parse(catalog.built)) || Date.parse(catalog.built) < Date.parse(catalog.issued) ||
+        !Array.isArray(catalog.run) || catalog.run.length !== 2 || !valid) {
       throw new Error('Invalid forecast catalog');
     }
   } catch (error) {
@@ -79,8 +101,12 @@ async function sfOpenPublished(host) {
     retry.onclick = () => sfOpenPublished(host);
     return;
   }
-  dates.textContent = translate('تاریخ ورودی‌ها', 'Input issue date') + ' ' + catalog.issued.slice(0, 10) +
-    ' · SEAS ' + catalog.run.join('/');
+  const displayDate = value => new Intl.DateTimeFormat(language === 'fa' ? 'fa-IR' : 'en-GB', {
+    dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tehran'
+  }).format(new Date(value));
+  dates.textContent = translate('زمان دریافت ورودی‌ها', 'Input issue time') + ': ' + displayDate(catalog.issued) +
+    ' · ' + translate('زمان ساخت گالری', 'Gallery build time') + ': ' + displayDate(catalog.built) +
+    ' · SEAS ' + catalog.run.join('/') + ' · ' + translate('وقت تهران', 'Tehran time');
   function select(label, options) {
     const wrapper = element('label', label + ' ');
     const input = element('select');
@@ -101,14 +127,18 @@ async function sfOpenPublished(host) {
     image.hidden = save.hidden = true;
     retry.hidden = true;
     status.textContent = translate('دریافت نقشه…', 'Loading map…');
-    const row = products[parameter.value][month.selectedIndex];
-    const name = row.maps[kind.value];
+    const par = parameter.value, variant = kind.value;
+    const row = products[par]?.[month.selectedIndex];
+    const name = row?.maps[variant];
     try {
       if (!/^g_[a-f0-9]{32}$/.test(name)) throw new Error('Invalid map reference');
       let png = cache.get(name);
       if (!png) {
         const data = await readJSON('online/data/sfc/' + name + '.json');
-        if (!data.png?.startsWith('data:image/png;base64,iVBOR')) throw new Error('Invalid PNG');
+        if (!data.png?.startsWith('data:image/png;base64,iVBOR') || data.lang !== language ||
+            data.par !== par || data.t !== row.t || data.kind !== variant) {
+          throw new Error('Image does not match the selected forecast');
+        }
         png = data.png;
         if (cache.size >= 4) cache.delete(cache.keys().next().value);
         cache.set(name, png);

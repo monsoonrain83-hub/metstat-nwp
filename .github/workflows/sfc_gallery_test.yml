@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'sfc_gallery*.py'
+      - 'seasonal_gallery_*'
+      - 'test_seasonal_gallery_*'
       - '.github/workflows/sfc_gallery*.yml'
       - 'host/**'
       - 'tests/test_gallery*'
@@ -21,6 +23,8 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install playwright && python -m playwright install --with-deps chromium
+      - name: Check catalog completeness and no premature publication
+        run: python -m unittest test_seasonal_gallery_catalog test_seasonal_gallery_pack test_seasonal_upload
       - name: Check catalog compression and conditional responses
         run: python tests/test_gallery_catalog.py
       - name: Check public viewer selection and failure handling

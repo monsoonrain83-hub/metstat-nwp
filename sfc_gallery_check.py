@@ -6,6 +6,7 @@ import sys
 from urllib.error import HTTPError
 from urllib.request import urlopen, Request
 from seasonal_upload import validate_json, upload, check_live_index
+from seasonal_gallery_pack import gallery_needs_rebuild
 import time
 
 BASE = 'https://wtafkik.ir/online/data/'
@@ -48,9 +49,12 @@ else:
     except HTTPError as e:
         if e.code != 404: raise
         gallery = {}
+    except (ValueError, UnicodeError):
+        # A readable but invalid catalog needs a rebuild, not a successful skip.
+        gallery = {}
     current = inputs.get('fc',{}).get('start') or [0,0]
     refresh = models['ecmwfseas'].get('status') == 'complete' and current < target
-    expired = any(datetime.fromisoformat(row['validUntil'].replace('Z','+00:00')) <= datetime.now(timezone.utc) for row in gallery.get('products',{}).get('en',{}).get('prcp',[]))
-    build = gallery.get('source_sha256') != source_hash or expired or gallery.get('version') != 1 or refresh or gallery.get('issued') != inputs['issued'] or gallery.get('run') != current or os.getenv('MANUAL') == 'true'
+    build = gallery_needs_rebuild(gallery, inputs, source_hash, datetime.now(timezone.utc),
+                                  refresh=refresh, manual=os.getenv('MANUAL') == 'true')
     with open(os.environ['GITHUB_OUTPUT'],'a') as f:
         print('refresh='+str(refresh).lower(), 'build='+str(build).lower(), sep='\n',file=f)
