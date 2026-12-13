@@ -30,12 +30,13 @@ workflow has no schedule and no host secrets.
 ## PHP storage adapter under review
 
 `host/seasonal_pair_guard.php` implements the conditional write for PHP 8.1+
-and is **not** a standalone HTTP entry point. Integrate only inside the
-already authenticated seasonal upload handler, after the site's existing
-auth and raw body limits. Do not modify or disable the current auth.
-Route only the exact versioned index name and reserved versioned asset namespace
-through the guard; the old index, weekly forecast, satellite files and legacy
-uploads keep their present paths.
+and is **not** a standalone HTTP entry point. Add a distinct
+`sfc_pair_v1` action on the authenticated upload handler, after the site's
+existing auth and raw body limits. Do not modify or disable the current auth.
+Recognize only the exact versioned index and reserved asset namespace. Reject
+that namespace from existing generic writes (including legacy `sfput`) once the
+new action is enabled, so it cannot accidentally bypass this contract. Existing
+index names, weekly forecast, satellite files and other uploads keep their paths.
 
 - Use the server-configured seasonal data directory and one fixed lock pathname
   in trusted private storage. Every versioned reader/writer that mutates the
@@ -54,3 +55,24 @@ uploads keep their present paths.
   confirm the lock path, filesystem behavior, PHP version, backup and rollback.
   This fixture does **not** prove that the live route has that adapter, or
   authorize switching it on. Do not deploy the CLI test harness.
+
+
+## Tested HTTP boundary
+
+- The new action must answer the side-effect-free `GET` capability check with
+  `{"ok":true,"contract":"seasonal-pair-cas-v1"}` only when conditional writes
+  are enabled. Report the same contract marker with successful `POST` receipts.
+  The client never falls back to the legacy action and never retries writes on an
+  uncertain response. Use only the configured HTTPS origin; redirects fail.
+- Public reads use fresh cache keys and no-cache headers. Keep the versioned
+  pointer and missing-response cache lifetime short. Activate only after both
+  asset bytes match their SHA-256 and the frozen source is still current.
+  If readback of the pointer is uncertain after a write, recheck before retrying.
+- `SeasonalPairHTTP.release` intentionally has no launcher; the future publisher
+  must supply its same-source recheck. Nothing in this branch sends credentials
+  or writes to the site in CI. The loopback fixture tests the same
+  `host/seasonal_pair_endpoint.php` adapter that the approved host integration
+  would call. It is not a replacement upload handler or a deployable entry point.
+  Pass the authenticated Boolean from the existing host code, a bounded reader
+  for the raw request body, and trusted storage configuration. Keep the
+  capability unavailable until the entire contract is enabled.
