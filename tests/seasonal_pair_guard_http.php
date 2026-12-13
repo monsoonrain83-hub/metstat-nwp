@@ -37,7 +37,7 @@ if ($method==='POST' && $authorized && is_string($name) &&
     exit;
 }
 $r=MetStatSeasonalPairEndpoint::response(
-    $dir, $dir.'/.release.lock', $method, $_GET, $_SERVER, $authorized,
+    $dir, $dir.'.release.lock', $method, $_GET, $_SERVER, $authorized,
     static function (int $limit) {
         $body=file_get_contents('php://input', false, null, 0, $limit+1);
         return is_string($body) && strlen($body)<=$limit ? $body : null;

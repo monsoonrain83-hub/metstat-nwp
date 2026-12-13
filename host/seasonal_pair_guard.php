@@ -13,6 +13,7 @@ final class MetStatSeasonalPairGuard
     private const PARAMS = ['prcp', 'tmean'];
     private const PACK_CAP = 10 * 1024 * 1024;
     private const INDEX_CAP = 12000;
+    private const BACKUP_CAP = 17000;
 
     public static function handles(string $name): bool
     {
@@ -75,7 +76,7 @@ final class MetStatSeasonalPairGuard
         return is_string($raw) && strlen($raw) === $realSize ? $raw : null;
     }
 
-    private static function durableWrite(string $path, string $bytes): bool
+    private static function durableWrite(string $path, string $bytes, int $mode=0644): bool
     {
         $tmp = tempnam(dirname($path), '.sfc-next-');
         if ($tmp === false) {
@@ -92,7 +93,7 @@ final class MetStatSeasonalPairGuard
             } finally {
                 fclose($stream);
             }
-            return $result && chmod($tmp, 0644) && rename($tmp, $path);
+            return $result && chmod($tmp, $mode) && rename($tmp, $path);
         } finally {
             if (is_file($tmp)) {
                 @unlink($tmp);
@@ -163,11 +164,118 @@ final class MetStatSeasonalPairGuard
         return ['issued'=>$issued,'builds'=>$builds];
     }
 
+    /** Identity is independent of JSON formatting of the public pointer. */
+    private static function identity(string $raw): ?string
+    {
+        $m=self::object($raw);
+        $parts=[];
+        foreach (self::PARAMS as $par) {
+            $sha=$m['packs'][$par]['sha256'] ?? null;
+            if (!is_string($sha) || !preg_match('/^[a-f0-9]{64}$/D',$sha)) {
+                return null;
+            }
+            $parts[]=$sha;
+        }
+        return hash('sha256',implode(':',$parts));
+    }
+
+    /** Names are composed only of the private trusted lock directory and validated digests. */
+    private static function protectedDir(string $dir,string $lockPath): ?string
+    {
+        $public=realpath($dir);
+        $private=realpath(dirname($lockPath));
+        return $public!==false && $private!==false && $public!==$private
+            && !str_starts_with($private,$public.'/') && !is_link(dirname($lockPath))
+            ? $private : null;
+    }
+
+    private static function acquire(string $lockPath): mixed
+    {
+        if (is_link($lockPath) || (file_exists($lockPath) && !is_file($lockPath))) {
+            return false;
+        }
+        $lock=@fopen($lockPath,'c');
+        if ($lock===false) {
+            return false;
+        }
+        for ($i=0;$i<80;$i++) {
+            if (flock($lock,LOCK_EX|LOCK_NB)) {
+                return $lock;
+            }
+            usleep(25000);
+        }
+        fclose($lock);
+        return false;
+    }
+
+    /**
+     * Restore only the immediate previous pair captured by a verified publication.
+     * CLI only. No HTTP route. Dry-run by default; an exact current pointer SHA is required.
+     */
+    public static function rollback(
+        string $dir,string $lockPath,string $expectCurrent,bool $commit=false,?int $now=null
+    ): array {
+        $private=self::protectedDir($dir,$lockPath);
+        if (PHP_SAPI!=='cli' || $private===null || is_link($dir)
+            || !preg_match('/^[a-f0-9]{64}$/D',$expectCurrent)) {
+            return self::respond(400,'invalid-rollback-scope');
+        }
+        $lock=self::acquire($lockPath);
+        if ($lock===false) {
+            return self::respond(503,'lock-unavailable-or-busy');
+        }
+        try {
+            $p=$dir.'/'.self::POINTER;
+            $old=self::read($p,self::INDEX_CAP);
+            if ($old===null || !hash_equals($expectCurrent,hash('sha256',$old))) {
+                return self::respond(412,'active-pointer-changed');
+            }
+            $badId=self::identity($old);
+            $backup=$private.'/seasonal-previous-'.$expectCurrent.'.json';
+            $raw=self::read($backup,self::BACKUP_CAP);
+            $record=$raw===null ? null : self::object($raw);
+            $encoded=$record['predecessor_b64'] ?? null;
+            $digest=$record['predecessor_sha256'] ?? null;
+            $prev=is_string($encoded) ? base64_decode($encoded,true) : false;
+            if (!is_string($prev) || strlen($prev)>self::INDEX_CAP || !is_string($digest)
+                || ($record['active_sha256'] ?? null)!==$expectCurrent
+                || !hash_equals($digest,hash('sha256',$prev))) {
+                return self::respond(409,'previous-pair-absent-invalid-or-expired');
+            }
+            $prevId=self::identity($prev);
+            $now??=time();
+            if ($badId===null || $prevId===null || $badId===$prevId
+                || self::verifyPointer($dir,$prev,$now,true)===null
+                || is_link($private.'/seasonal-rejected-'.$prevId.'.json')
+                || file_exists($private.'/seasonal-rejected-'.$prevId.'.json')) {
+                return self::respond(409,'previous-pair-absent-invalid-or-expired');
+            }
+            $receipt=['previous_sha256'=>hash('sha256',$prev),'rejected_pair'=>$badId];
+            if (!$commit) {
+                return self::respond(200,'rollback-verified-dry-run',$receipt);
+            }
+            $deny=$private.'/seasonal-rejected-'.$badId.'.json';
+            if (is_link($deny) || (file_exists($deny)&&!is_file($deny))
+                || !self::durableWrite($deny,json_encode($receipt,JSON_THROW_ON_ERROR),0600)) {
+                return self::respond(507,'quarantine-failed');
+            }
+            if (!self::durableWrite($p,$prev)) {
+                // Keep the exact bad pair quarantined; the operator may retry the same CAS.
+                return self::respond(507,'rollback-write-failed');
+            }
+            return self::respond(200,'rolled-back',$receipt);
+        } finally {
+            flock($lock,LOCK_UN);
+            fclose($lock);
+        }
+    }
+
     public static function apply(
         string $dir, string $lockPath, string $name, string $body,
         ?string $ifMatch, ?string $ifNone, ?int $now=null
     ): array {
-        if (!self::handles($name) || !is_dir($dir) || is_link($dir) || is_link($lockPath)) {
+        $private=self::protectedDir($dir,$lockPath);
+        if (!self::handles($name) || $private===null || is_link($dir) || is_link($lockPath)) {
             return self::respond(400,'invalid-scope');
         }
         $isPointer = $name === self::POINTER;
@@ -186,21 +294,11 @@ final class MetStatSeasonalPairGuard
         if (!$isPointer && (!hash_equals($asset[2],substr($digest,0,20)) || self::packMeta($body,$asset[1])===null)) {
             return self::respond(422,'invalid-pack');
         }
-        $lock=@fopen($lockPath,'c');
+        $lock=self::acquire($lockPath);
         if ($lock===false) {
-            return self::respond(503,'lock-unavailable');
+            return self::respond(503,'lock-unavailable-or-busy');
         }
-        $have=false;
         try {
-            for ($i=0;$i<80;$i++) {
-                if (flock($lock,LOCK_EX|LOCK_NB)) {
-                    $have=true;break;
-                }
-                usleep(25000);
-            }
-            if (!$have) {
-                return self::respond(503,'lock-busy');
-            }
             $p=$dir.'/'.$name;
             clearstatcache(true,$p);
             if (is_link($p) || (file_exists($p)&&!is_file($p))) {
@@ -227,6 +325,11 @@ final class MetStatSeasonalPairGuard
                 if ($next===null) {
                     return self::respond(422,'incomplete-or-invalid-pair');
                 }
+                $id=self::identity($body);
+                $denied=$private.'/seasonal-rejected-'.$id.'.json';
+                if ($id===null || file_exists($denied) || is_link($denied)) {
+                    return self::respond(409,'quarantined-generation');
+                }
                 if ($old!==null) {
                     $current=self::verifyPointer($dir,$old,$now,false);
                     if ($current===null) {
@@ -241,6 +344,16 @@ final class MetStatSeasonalPairGuard
                     if ($old===$body) {
                         return self::respond(200,'identical-pointer',['sha256'=>$digest,'bytes'=>$len]);
                     }
+                    $backup=$private.'/seasonal-previous-'.$digest.'.json';
+                    $record=json_encode([
+                        'active_sha256'=>$digest,
+                        'predecessor_sha256'=>hash('sha256',$old),
+                        'predecessor_b64'=>base64_encode($old)
+                    ],JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES);
+                    if (is_link($backup) || (file_exists($backup) && !is_file($backup))
+                        || strlen($record)>self::BACKUP_CAP || !self::durableWrite($backup,$record,0600)) {
+                        return self::respond(507,'predecessor-backup-failed');
+                    }
                 }
             }
             if (!self::durableWrite($p,$body)) {
@@ -248,9 +361,7 @@ final class MetStatSeasonalPairGuard
             }
             return self::respond(200,'stored',['sha256'=>$digest,'bytes'=>$len]);
         } finally {
-            if ($have) {
-                flock($lock,LOCK_UN);
-            }
+            flock($lock,LOCK_UN);
             fclose($lock);
         }
     }

@@ -76,3 +76,30 @@ index names, weekly forecast, satellite files and other uploads keep their paths
   Pass the authenticated Boolean from the existing host code, a bounded reader
   for the raw request body, and trusted storage configuration. Keep the
   capability unavailable until the entire contract is enabled.
+
+## Explicit rollback (private operations, not HTTP)
+
+Each valid replacement first saves an owner-only copy and checksum of the
+exact preceding pointer bound to the intended new pointer checksum. If the
+backup cannot be stored the new pointer is not activated. Both operations
+use the same private lock; no public rollback action is exposed.
+
+1. In the approved private host operations context, record the SHA-256 of
+   the active pointer as actually served. Run `php seasonal_pair_rollback.php
+   STORE_DIR PRIVATE_LOCK ACTIVE_POINTER_SHA256` (no `--commit`). A verified
+   dry run returns the exact previous checksum. The active snapshot must
+   still match, and both old assets must be verified and under the age cap.
+2. On the same active checksum, use `--commit` only for an approved
+   incident. It atomically restores only that preceding pointer. It will
+   not restore a missing, changed, expired, or already quarantined pair.
+   Recheck both public maps and the public pointer after the operation.
+   The rejected content pair cannot be reactivated by resubmitting it.
+3. First activation has no predecessor; rollback is the separately
+   verified old page data path. If the prior version expires, use that
+   legacy fallback rather than making an aged pair seem fresh. Leave the
+   old reader, legacy data, and private backup intact until an operator has
+   independently verified this recovery route on the real host.
+4. The PHP rollback entry point belongs outside webroot, alongside a
+   trusted library copy. No API key, public HTTP rollback, or change to
+   daily NWP loaders is required. Durable recovery is not enabled merely
+   by putting this source on GitHub.
