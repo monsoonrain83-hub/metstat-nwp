@@ -22,14 +22,17 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 class SeasonalPairHTTP:
-    def __init__(self, origin, key, *, timeout=40, open_request=None):
+    def __init__(self, origin, key, *, timeout=40, upload_path="/nwp_upload.php", open_request=None):
         site = urlsplit(origin)
         if (site.scheme != "https" or not site.hostname or site.username or site.password
                 or site.path not in ("", "/") or site.query or site.fragment):
             raise ValueError("Seasonal pair requires a configured HTTPS origin")
         if not key or any(not 33 <= ord(c) <= 126 for c in key):
             raise ValueError("Missing or invalid seasonal upload credential")
+        if upload_path not in ("/nwp_upload.php", "/online/nwp_upload.php"):
+            raise ValueError("Invalid seasonal upload path")
         self.origin = origin.rstrip("/")
+        self._upload_path = upload_path
         self._key = key
         self._open = open_request or build_opener(NoRedirect()).open
         self.timeout = timeout
@@ -43,7 +46,7 @@ class SeasonalPairHTTP:
         raise ValueError("Unsupported seasonal pair file")
 
     def _endpoint(self, **extra):
-        return self.origin + "/nwp_upload.php?" + urlencode({"a": ACTION, **extra})
+        return self.origin + self._upload_path + "?" + urlencode({"a": ACTION, **extra})
 
     def _request(self, req, limit, allowed_errors=()):
         try:

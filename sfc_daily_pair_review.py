@@ -45,7 +45,7 @@ def browser_pair(site, *, bootstrap=sync_playwright, configure=None):
             method=page.evaluate("typeof SF_INPUT_METHOD==='string'?SF_INPUT_METHOD:null")
             if method!=METHOD:
                 raise ValueError('Live renderer is not the reviewed calendar method; did not train or publish')
-            page.evaluate('async()=>{await sfLoad()}')
+            page.evaluate('async()=>{ SF.noPre=true; SF.reviewCalendar=true; await sfLoad(); }')
             for name in PARS:
                 x=page.evaluate(JS,name)
                 if not isinstance(x,dict):raise ValueError('Missing calculated '+name)
