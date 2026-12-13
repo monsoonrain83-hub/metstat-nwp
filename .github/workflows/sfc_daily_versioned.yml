@@ -1,0 +1,72 @@
+name: Seasonal paired daily forecast
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Use the authorized seasonal publisher, not preview
+        type: boolean
+        default: false
+  schedule:
+    # 09:43 Tehran, separated from the existing 09:30 generator.
+    - cron: '13 6 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: metstat-seasonal-versioned-daily
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    if: vars.SFC_PAIR_AUTOPUBLISH != 'enabled' || (github.event_name == 'workflow_dispatch' && !inputs.publish)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install playwright && python -m playwright install --with-deps chromium
+      - name: Validate and stage, no credentials or host writes
+        env:
+          RENDERER_SHA: ${{ vars.SFC_PAIR_RENDERER_SHA256 }}
+        run: |
+          if [ -z "$RENDERER_SHA" ]; then
+            echo "::notice::No reviewed renderer has been selected; no site action performed."
+            exit 0
+          fi
+          python sfc_daily_release.py --renderer-sha256 "$RENDERER_SHA" --out seasonal-preview
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: seasonal-pair-preview-receipt
+          path: seasonal-preview/daily_release_receipt.json
+          if-no-files-found: ignore
+          retention-days: 3
+
+  publish:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      vars.SFC_PAIR_AUTOPUBLISH == 'enabled' &&
+      (github.event_name == 'schedule' || inputs.publish)
+    runs-on: ubuntu-latest
+    environment: sfc-pair-production
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install playwright && python -m playwright install --with-deps chromium
+      - name: Verify current sources and activate one complete pair
+        env:
+          RENDERER_SHA: ${{ vars.SFC_PAIR_RENDERER_SHA256 }}
+          SFC_PAIR_PUBLISH_APPROVED: ${{ vars.SFC_PAIR_PUBLISH_APPROVED }}
+          SFC_PAIR_UPLOAD_KEY: ${{ secrets.SFC_PAIR_UPLOAD_KEY }}
+        run: python sfc_daily_release.py --renderer-sha256 "$RENDERER_SHA" --out seasonal-publication --publish
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: seasonal-pair-publication-receipt
+          path: seasonal-publication/daily_release_receipt.json
+          if-no-files-found: ignore
+          retention-days: 3
