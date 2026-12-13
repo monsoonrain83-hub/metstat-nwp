@@ -48,6 +48,16 @@ def all_finite_values(rows):
 def native_period(series,c,name):
     if not isinstance(series,dict):return None,None
     f=series.get("fc")
+    if name in {"ao_gefs","nao_gefs","aao_gefs","pna_gefs"}:
+        if not isinstance(f,dict):return None,None
+        ini=period(f.get("init"));ls=f.get("lead");mean=f.get("mean");mem=f.get("mem")
+        if not ini or not isinstance(ls,list) or not 16<=len(ls)<=32 or any(type(h) is not int for h in ls) or ls!=list(range(len(ls))):
+            return None,None
+        if not isinstance(mean,list) or len(mean)!=len(ls) or not all(numeric(x) for x in mean):
+            return None,None
+        if not isinstance(mem,list) or len(mem)!=31 or any(not isinstance(row,list) or len(row)!=len(ls) or not all(numeric(x) for x in row) for row in mem):
+            return None,None
+        return ini,ini+dt.timedelta(days=ls[-1])
     if name != "mjo_fc" and isinstance(f,dict) and isinstance(f.get("lead"),list) and f["lead"]:
         if not all_finite_values(f.get("mean") or ()):return None,None
         xro=name.endswith("_xro")
@@ -104,23 +114,37 @@ def mjo_period(text):
     if len(periods)<30:raise ValueError("insufficient_mjo_rows")
     return max(periods)
 def gefs_period(text,column):
-    headline=("lead","member","time",column)
+    """Verify the exact newest CPC cycle; never report an older complete run as current."""
+    headline={"lead","member","time","valid_time",column}
     lines=text.splitlines()
-    off=next((i for i,l in enumerate(lines) if set(headline).issubset(set(l.lower().replace(" ","").split(",")))),None)
+    off=next((i for i,l in enumerate(lines) if headline.issubset(set(l.lower().replace(" ","").split(",")))),None)
     if off is None:raise ValueError("missing_gefs_header")
-    expected=range(16); records={}
+    members=set(range(31));minimum=15;max_safe=31
+    newest=None;cells={};invalid=False
     for row in csv.DictReader(io.StringIO("\n".join(lines[off:])),skipinitialspace=True):
         row={str(k).strip().lower():v for k,v in row.items()}
+        init=period((row.get("time") or "")[:10])
+        if not init or (newest and init<newest):continue
+        if newest is None or init>newest:
+            newest=init;cells={};invalid=False
         try:
-            init=period(row["time"][:10]);lead=int(row["lead"]);member=int(row["member"])
-            if not init or lead not in expected or value(row[column]) is None:continue
-            valid=period(row["valid_time"][:10])
-            if valid!=init+dt.timedelta(days=lead):continue
-        except (TypeError,KeyError,ValueError):continue
-        records.setdefault(init,{}).setdefault(lead,set()).add(member)
-    for init,ls in sorted(records.items(),reverse=True):
-        if set(ls)==set(expected) and len(ls[0])==31 and all(m==ls[0] for m in ls.values()):return init
-    raise ValueError("no_complete_31_member_gefs_cycle")
+            lead=int(row["lead"]);member=int(row["member"])
+            valid=period((row.get("valid_time") or "")[:10]);val=value(row[column])
+            if not 0<=lead<=max_safe or member not in members or valid!=init+dt.timedelta(days=lead) or val is None:
+                invalid=True;continue
+        except (TypeError,KeyError,ValueError,OverflowError):
+            invalid=True;continue
+        cell=(lead,member)
+        if cell in cells and cells[cell]!=val:
+            invalid=True
+        cells[cell]=val
+    if newest is None:raise ValueError("no_gefs_cycle_metadata")
+    if invalid:raise ValueError(f"invalid_cells_in_latest_gefs_cycle_{newest.isoformat()}")
+    horizon=max((l for l,_ in cells),default=minimum)
+    expected={(l,m) for l in range(max(horizon,minimum)+1) for m in members}
+    if cells.keys()!=expected:
+        raise ValueError(f"incomplete_latest_gefs_cycle_{newest.isoformat()}")
+    return newest
 def fetch(url,cap):
     with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'MetStat climate freshness check/1.0'}),timeout=12) as r:
         body=r.read(cap+1)
@@ -162,7 +186,11 @@ def create(catalog,host_reader,source_reader,now):
                     elif fmt=="mjo":sp=mjo_period(raw)
                     elif workflow=="gefs":sp=gefs_period(raw,fmt)
                     if sp and sp>now.date():raise ValueError("future_source_period")
-                except (ValueError,OSError,TimeoutError) as e:sp=None;err=type(e).__name__
+                except (ValueError,OSError,TimeoutError) as e:
+                    sp=None
+                    coded=str(e)
+                    err=(coded if (workflow=="gefs" and re.fullmatch(r"(?:invalid_cells_in|incomplete)_latest_gefs_cycle_\d{4}-\d{2}-\d{2}",coded))
+                         else type(e).__name__)
         else:eligible=False
         st=classify(hp,sp,archive,err,c,now,eligible=eligible and host_evidence=="series")
         wf,cron=WORKFLOWS.get(workflow,(None,None))
