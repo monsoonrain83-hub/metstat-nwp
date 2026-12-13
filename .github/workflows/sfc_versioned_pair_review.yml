@@ -1,0 +1,46 @@
+name: Seasonal pair review (no publication)
+on:
+  workflow_dispatch:
+    inputs:
+      issue_utc:
+        description: 'Expected input issuance, ISO 8601 UTC'
+        required: true
+  pull_request:
+    paths:
+      - 'sfc_daily_pair_review.py'
+      - 'seasonal_versioned_pack.py'
+      - 'seasonal_pair_local_store.py'
+      - 'test_seasonal_versioned_pair.py'
+      - '.github/workflows/sfc_versioned_pair_review.yml'
+permissions:
+  contents: read
+concurrency:
+  group: seasonal-pair-review-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install playwright
+      - name: Validate complete-pair, no-pointer-switch failure handling
+        run: python -m unittest -v test_seasonal_versioned_pair
+      - name: Install Chromium for a deliberately requested renderer review
+        if: github.event_name == 'workflow_dispatch'
+        run: python -m playwright install --with-deps chromium
+      - name: Review only; hard fail if the website does not serve the reviewed method
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          SFC_EXPECTED_ISSUE: ${{ inputs.issue_utc }}
+        run: python sfc_daily_pair_review.py --site https://wtafkik.ir --out sfc_versioned_review --expected-issuance "$SFC_EXPECTED_ISSUE"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: seasonal-review-receipt
+          path: sfc_versioned_review/stage_receipt.json
+          if-no-files-found: error
+          retention-days: 3
