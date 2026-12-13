@@ -1,19 +1,25 @@
 import datetime as d, json,unittest
-from pathlib import Path
+from io import BytesIO
+from PIL import Image
 from hashlib import sha256
 import numpy as np
 from rrqpe_public_verify import check,observation
 from rrqpe_ingest import verify_latest_download, regional_coverage
-BASE=Path('/tmp/metstat-watch-20261213-2130')
+# Deterministic synthetic fixtures: no checkout-external files or network.
 NOW=d.datetime(2026,12,13,18,0,tzinfo=d.timezone.utc)
-manifest=json.loads((BASE/'rr').read_text())
+manifest={'frames': [
+    {'fc':0, 't':'2026-12-13T17:30:00+00:00','file':'rr_202612131730.png'},
+    {'fc':0, 't':'2026-12-13T17:40:00+00:00','file':'rr_202612131740.png'},
+]}
 latest=observation(manifest['frames'])
-png=(BASE/'RRQPE-2026-12-13T17:40:00+00:00').read_bytes()
+buf=BytesIO()
+Image.new('RGBA',(1100,1308),(4,82,141,225)).save(buf,format='PNG')
+png=buf.getvalue()
 digest=sha256(png).hexdigest()
 def get(data=manifest,body=png):
     return lambda n,cap:json.dumps(data).encode() if n=="manifest.json" else body
 class VerifiedPublic(unittest.TestCase):
-    def test_real_published_manifest_and_image(self):
+    def test_matching_manifest_and_image(self):
         self.assertEqual(check(latest,digest,NOW,get()),latest[0])
     def test_old_within_50_minutes_can_falsely_pass_claude(self):
         old=json.loads(json.dumps(manifest))
