@@ -1,8 +1,6 @@
 """Render the public five-month Iran forecast with the production map renderer."""
 import sys
 import hashlib
-import base64
-import struct
 import json
 import os
 import urllib.request
@@ -13,6 +11,7 @@ from seasonal_upload import upload
 from seasonal_gallery_pack import (GALLERY_KINDS, LANGUAGES, PARAMETERS,
                                    validate_pack, validate_gallery, validate_rendered_images)
 from playwright.sync_api import sync_playwright
+from seasonal_gallery_checkpoint import GalleryCheckpoint, checked_image, fingerprint, HEX
 
 SITE = os.getenv('SITE_URL', 'https://wtafkik.ir')
 BASE = SITE + '/online/data/sfc/'
@@ -59,8 +58,12 @@ def commit_gallery(staged, catalog, verify_inputs, write, *, smoke=False):
 def capture(staged):
 
     smoke = '--smoke' in sys.argv
-    if smoke and os.getenv('MX_HOST'):
-        raise ValueError('Smoke tests cannot publish to the host')
+    checkpoint_dir = os.getenv('SFC_CHECKPOINT_DIR')
+    profile = os.getenv('SFC_RENDER_PROFILE', '')
+    if (smoke or checkpoint_dir) and (os.getenv('MX_HOST') or os.getenv('MX_KEY')):
+        raise ValueError('Smoke and checkpoint runs must be staging-only')
+    if checkpoint_dir and not HEX.fullmatch(profile):
+        raise ValueError('Checkpoint requires a pinned asset profile')
     kinds = ['c', 'mean', 'skill', 'm1', 'm10'] if smoke else KINDS
     index_data = read(BASE + 'sfc_idx.json')
     era_data = read(BASE + 'era5_iran.json')
@@ -72,9 +75,11 @@ def capture(staged):
     catalog = {'version': 0 if smoke else 1, 'image_contract': 1, 'source_sha256': source_hash, 'built': datetime.now(timezone.utc).isoformat(), 'issued': issued, 'run': inputs['fc']['start'], 'products': {}}
     pack_dir = os.getenv('SFC_PACK_DIR')
     packs = {}
+    pack_bytes = []
     for p in PARAMETERS:
         filename = f'sfc_result_{p}.json'
         raw = (Path(pack_dir) / filename).read_bytes() if pack_dir else read(BASE + filename)
+        pack_bytes.append(raw)
         packs[p] = json.loads(raw)
         validate_pack(packs[p], p, issued)
     for par, pack in packs.items():
@@ -83,6 +88,10 @@ def capture(staged):
     seen_images = set()
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=os.getenv('CHROME_BIN') or None)
+        checkpoint = GalleryCheckpoint(checkpoint_dir, fingerprint([
+            b'sfc-gallery/checkpoint-v1;viewport=1200x900', profile.encode(), browser.version.encode(),
+            index_data, era_data, *pack_bytes, RENDER_VIEW.encode(), Path(__file__).read_bytes()
+        ])) if checkpoint_dir else None
         for lang in LANGUAGES:
             products = catalog['products'][lang] = {}
             page = browser.new_page(viewport={'width':1200,'height':900})
@@ -118,15 +127,16 @@ def capture(staged):
                 for idx in range(1 if smoke else 5):
                     row = page.evaluate('''i => {const t=SF.out.auto.T[i].t; return {t,label:sfMonLab(t),validUntil:new Date(sfGDate(t).getTime()+15*864e5).toISOString(),maps:{}}}''',idx)
                     for kind in kinds:
-                        print('Rendering',lang,par,idx+1,kind,flush=True)
-                        png = page.evaluate(RENDER_VIEW, [idx,kind,row['t'],par,lang])
-                        if not png.startswith('data:image/png;base64,iVBOR'):
-                            raise ValueError('Invalid rendered PNG')
-                        raw_png = base64.b64decode(png.split(',',1)[1], validate=True)
-                        width, height = struct.unpack('>II',raw_png[16:24])
-                        if min(width,height) < 1000:
-                            raise ValueError('Unexpected map dimensions')
-                        image_digest = hashlib.sha256(raw_png).hexdigest()
+                        key = (lang,par,row['t'],kind)
+                        png = checkpoint.load(*key) if checkpoint else None
+                        if png is None:
+                            print('Rendering',lang,par,idx+1,kind,flush=True)
+                            png = page.evaluate(RENDER_VIEW, [idx,kind,row['t'],par,lang])
+                            if checkpoint:
+                                checkpoint.store(*key,png)
+                        else:
+                            print('Resumed',lang,par,idx+1,kind,flush=True)
+                        image_digest = checked_image(png)
                         if image_digest in seen_images:
                             raise ValueError(f'Duplicate image across distinct views: {lang}/{par}/{idx}/{kind}')
                         seen_images.add(image_digest)
