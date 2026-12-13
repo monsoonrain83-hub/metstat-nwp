@@ -26,3 +26,31 @@ workflow has no schedule and no host secrets.
 - After those prerequisites, review before enabling any daily hosted schedule.
   Leave the existing legacy result filenames intact until the new publisher has
   passed its acceptance period.
+
+## PHP storage adapter under review
+
+`host/seasonal_pair_guard.php` implements the conditional write for PHP 8.1+
+and is **not** a standalone HTTP entry point. Integrate only inside the
+already authenticated seasonal upload handler, after the site's existing
+auth and raw body limits. Do not modify or disable the current auth.
+Route only the exact versioned index name and reserved versioned asset namespace
+through the guard; the old index, weekly forecast, satellite files and legacy
+uploads keep their present paths.
+
+- Use the server-configured seasonal data directory and one fixed lock pathname
+  in trusted private storage. Every versioned reader/writer that mutates the
+  active index must go through this same lock on a filesystem supporting
+  `flock`; neither directory nor lock location comes from request data.
+- Pass the existing request's `If-Match` / `If-None-Match` headers to `apply`.
+  For creation and content-addressed assets use `If-None-Match: *`; for a
+  requested replacement use the prior byte SHA-256 in a quoted `If-Match`
+  header. The result includes HTTP status, `ok`, and on success byte hash/size.
+- Only move the pointer after both named objects, their exact hashes, method,
+  issuance, horizon and age are validated under the lock. Wrong preconditions
+  cause 412; previously stored objects and the last good pointer stay intact.
+  The browser continues to use the carefully labeled previous pack if the new
+  release is incomplete. No cleanup is performed.
+- Before integration, review the actual deployed authenticated handler and
+  confirm the lock path, filesystem behavior, PHP version, backup and rollback.
+  This fixture does **not** prove that the live route has that adapter, or
+  authorize switching it on. Do not deploy the CLI test harness.
