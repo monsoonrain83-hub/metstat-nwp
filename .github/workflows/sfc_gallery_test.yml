@@ -23,6 +23,8 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install playwright && python -m playwright install --with-deps chromium
+      - name: Verify exact PNG downloads in an offline Chromium fixture
+        run: python tests/test_gallery_png_export.py
       - name: Check catalog completeness and no premature publication
         run: python -m unittest test_seasonal_gallery_checkpoint test_seasonal_gallery_catalog test_seasonal_gallery_pack test_seasonal_upload
       - name: Check catalog compression and conditional responses
