@@ -1,11 +1,19 @@
 import unittest
-from flood_series_contract import hourly_mm, rolling_complete
+from flood_series_contract import DailyQuota, hourly_mm, quota_recovery_seconds, rolling_complete
 
 def packet(values,*,times=None,unit='mm',offset=0):
     return dict(utc_offset_seconds=offset,hourly_units={'precipitation':unit},
                 hourly={'time':times or ['2026-12-14T00:00','2026-12-14T01:00','2026-12-14T02:00'], 'precipitation':values})
 
 class SourceTest(unittest.TestCase):
+    def test_rate_limits_respect_provider_wait_and_stop(self):
+        for msg, wait in (("Minutely limit; try in one minute", None), ("Minutely limit","20"), ("Minutely limit","80")):
+            with self.subTest(msg=msg,wait=wait):
+                self.assertEqual(quota_recovery_seconds(msg,wait),max(65,int(wait or 65)))
+        for msg,wait in (("Daily limit exceeded",None),("Hourly limit exceeded",None),("Minute limit","125"),("Minute limit","unknown")):
+            with self.subTest(msg=msg,wait=wait), self.assertRaises(DailyQuota):
+                quota_recovery_seconds(msg,wait)
+
     def test_none_and_true_zero(self):
         _, a=hourly_mm(packet([0,None,2.3]),3)
         self.assertEqual(a,(0,None,2.3))
