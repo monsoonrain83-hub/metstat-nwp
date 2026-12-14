@@ -11,6 +11,20 @@ class DailyQuota(RuntimeError):
     """The provider will not accept more calls today."""
 
 
+def quota_recovery_seconds(message: str, retry_after: str | None) -> int:
+    """For a short rate limit, honor at least 65s. Never retry a daily/hourly cap."""
+    text=message.lower()
+    if "limit" in text and ("daily" in text or "hourly" in text):
+        raise DailyQuota("Open-Meteo hourly/daily quota exhausted")
+    try:
+        wait=int(retry_after or "65")
+    except ValueError:
+        raise DailyQuota("Unclear Retry-After; preserve the last complete forecast") from None
+    if wait>120:
+        raise DailyQuota("Retry-After exceeds the publisher's short retry budget")
+    return max(65,wait)
+
+
 def hourly_mm(observation: dict, horizon: int) -> tuple[tuple[str, ...], tuple[float | None, ...]]:
     """Read one UTC, evenly spaced, millimetre rainfall series of the requested length."""
     time = observation["hourly"]["time"]
