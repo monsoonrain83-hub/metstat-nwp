@@ -308,12 +308,24 @@ class S3Source:
         try: return s.fs.exists(s.tpath(run, vt))
         except Exception: return False
     def _open(s, path):
-        import fsspec, tempfile
+        import fsspec, shutil, tempfile
         from omfiles import OmFileReader
-        cache = os.path.join(tempfile.gettempdir(), 'omcache', s.dom)
-        of = fsspec.open(f'blockcache::s3://{path}', mode='rb', s3={'anon': True, 'default_block_size': 262144},
-                         blockcache={'cache_storage': cache, 'check_files': False})
-        return OmFileReader(of), cache
+        private = s.dom in ('ecmwf_ifs025', 'ecmwf_ifs')
+        cache = tempfile.mkdtemp(prefix='metstat-ifs-open-') if private else os.path.join(tempfile.gettempdir(), 'omcache', s.dom)
+        of = None
+        try:
+            of = fsspec.open(f'blockcache::s3://{path}', mode='rb', s3={'anon': True, 'default_block_size': 262144},
+                             blockcache={'cache_storage': cache, 'check_files': False})
+            return OmFileReader(of), cache
+        except Exception:
+            if private:
+                # Constructor can fail before the caller owns the reader/cache.
+                # Discard only this failed read's blocks so the same frame can recover.
+                if of is not None:
+                    try: of.close()
+                    except Exception: pass
+                shutil.rmtree(cache, ignore_errors=True)
+            raise
     def _oct_grid(s, c, flip, lon180, lat_t, lon_t):
         lat, n = oct_rings()
         if flip: n = n[::-1]
@@ -427,6 +439,7 @@ class S3Source:
         return out
     def hsurf(s):
         if s._hsurf is not None: return s._hsurf if s._hsurf is not False else None
+        r = cache = None
         try:
             r, cache = s._open(f'openmeteo/data/{s.dom}/static/HSURF.om')
             node = r
@@ -439,6 +452,12 @@ class S3Source:
             a[a < -100] = 0; s._hsurf = a
         except Exception as e:
             log(f'  ارتفاع مدل {s.dom} خوانده نشد ({e}); اصلاح ارتفاعی دما انجام نمی‌شود'); s._hsurf = False
+        finally:
+            if cache is not None and s.dom in ('ecmwf_ifs025', 'ecmwf_ifs'):
+                import shutil
+                try: r.close()
+                except Exception: pass
+                shutil.rmtree(cache, ignore_errors=True)
         return s._hsurf if s._hsurf is not False else None
 
 
