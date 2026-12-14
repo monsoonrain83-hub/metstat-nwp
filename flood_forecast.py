@@ -3,7 +3,7 @@ Rain: Open-Meteo hourly precipitation from ECMWF IFS 0.25 and GFS (0.25) at the 
 Runoff: SCS-CN, AMC-II (CN2 from the static layer), Ia=0.2S. Output is NOT calibrated and NOT a flood probability."""
 import json, math, time, sys, datetime as dt, os
 import requests, tempfile
-from flood_series_contract import DailyQuota, hourly_mm, rolling_complete
+from flood_series_contract import DailyQuota, hourly_mm, quota_recovery_seconds, rolling_complete
 SITE="data/static/flood_basins_site.json"; OUT="data/flood/forecast_latest.json"
 MODELS={"ecmwf":"ecmwf_ifs025","gfs":"gfs_seamless"}; WIN=[1,3,6,12,24,48,72,120]; H=120; BATCH=100
 B=json.load(open(SITE))["b"]
@@ -22,9 +22,12 @@ def fetch(model):
             try:
                 r=requests.get("https://api.open-meteo.com/v1/forecast",params={"latitude":",".join(str(k[0]) for k in part),"longitude":",".join(str(k[1]) for k in part),"hourly":"precipitation","models":model,"start_hour":CLOCK0,"end_hour":CLOCKN,"timezone":"UTC"},timeout=120)
                 if r.status_code==429:
-                    msg=str(r.text).lower()
-                    if "daily" in msg and "limit" in msg:
-                        raise DailyQuota("Open-Meteo daily quota exhausted; previous publication left untouched")
+                    if att>=1:
+                        raise DailyQuota("Open-Meteo still rate-limited after the wait")
+                    delay=quota_recovery_seconds(r.text,r.headers.get("Retry-After"))
+                    print(f"Provider rate-limited; waiting {delay}s before one retry",flush=True)
+                    time.sleep(delay)
+                    continue
                 if r.status_code==200:
                     j=r.json(); j=j if isinstance(j,list) else [j]
                     if len(j)!=len(part): raise ValueError("partial batch")
@@ -35,8 +38,8 @@ def fetch(model):
                     for k,row in zip(part,parsed): R[k]=row
                     break
                 print("HTTP",r.status_code,r.text[:120],flush=True); time.sleep(20*(att+1))
-            except DailyQuota:
-                raise SystemExit("Open-Meteo daily quota exhausted; previous publication left untouched") from None
+            except DailyQuota as e:
+                raise SystemExit(f"{e}; previous publication left untouched") from None
             except (ValueError, KeyError, TypeError, requests.RequestException) as e:
                 print("err",str(e)[:100],flush=True); time.sleep(10*(att+1))
         else: print("batch failed",s,flush=True)
