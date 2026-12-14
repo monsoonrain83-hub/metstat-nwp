@@ -12,12 +12,15 @@ STUB=r'''
 import datetime as dt
 import os
 import time
-time.sleep=lambda sec: None
+time.sleep=lambda sec: print(f'fixture slept {sec}s',flush=True)
 class RequestException(Exception): pass
 class Payload:
     def __init__(self, params): self.params=params
-    status_code=429 if os.environ.get("TEST_FAIL")=="quota" else 200
-    text='{"reason":"Daily API request limit exceeded. Please try again tomorrow."}' 
+    problem=os.environ.get("TEST_FAIL")
+    status_code=429 if problem in ("quota","minute") else 200
+    headers={}
+    text=('{"reason":"Minutely API request limit exceeded. Please try again in one minute."}' if problem=="minute"
+          else '{"reason":"Daily API request limit exceeded. Please try again tomorrow."}')
     def json(self):
         base=dt.datetime.fromisoformat(self.params["start_hour"])
         end=dt.datetime.fromisoformat(self.params["end_hour"])
@@ -72,5 +75,13 @@ class PublishBoundary(unittest.TestCase):
         self.assertEqual(b,old)
         self.assertEqual(run.stdout.count(b'fixture HTTP call'),1)
         self.assertIn(b'daily quota exhausted',run.stderr)
+
+    def test_minute_limit_waits_then_stops_without_overwriting(self):
+        run,b,old=self.invoke('minute')
+        self.assertNotEqual(run.returncode,0)
+        self.assertEqual(b,old)
+        self.assertEqual(run.stdout.count(b'fixture HTTP call'),2)
+        self.assertIn(b'fixture slept 65s',run.stdout)
+        self.assertIn(b'previous publication left untouched',run.stderr)
 
 if __name__=='__main__': unittest.main(verbosity=2)
