@@ -2,27 +2,43 @@
 Rain: Open-Meteo hourly precipitation from ECMWF IFS 0.25 and GFS (0.25) at the 0.25-degree cell containing each basin centroid.
 Runoff: SCS-CN, AMC-II (CN2 from the static layer), Ia=0.2S. Output is NOT calibrated and NOT a flood probability."""
 import json, math, time, sys, datetime as dt, os
-import requests
+import requests, tempfile
+from flood_series_contract import DailyQuota, hourly_mm, rolling_complete
 SITE="data/static/flood_basins_site.json"; OUT="data/flood/forecast_latest.json"
 MODELS={"ecmwf":"ecmwf_ifs025","gfs":"gfs_seamless"}; WIN=[1,3,6,12,24,48,72,120]; H=120; BATCH=100
 B=json.load(open(SITE))["b"]
+ANCHOR=dt.datetime.now(dt.timezone.utc).replace(minute=0,second=0,microsecond=0)
+CLOCK0=ANCHOR.strftime("%Y-%m-%dT%H:%M")
+CLOCKN=(ANCHOR+dt.timedelta(hours=H-1)).strftime("%Y-%m-%dT%H:%M")
 def cell(v): return round((math.floor(v/0.25)+0.5)*0.25,3)
 cells={}
 for i,f in enumerate(B): cells.setdefault((cell(f["y"]),cell(f["x"])),[]).append(i)
 keys=sorted(cells); print("basins",len(B),"cells",len(keys),flush=True)
 def fetch(model):
-    R={}
+    R={}; reference=None
     for s in range(0,len(keys),BATCH):
         part=keys[s:s+BATCH]
         for att in range(6):
             try:
-                r=requests.get("https://api.open-meteo.com/v1/forecast",params={"latitude":",".join(str(k[0]) for k in part),"longitude":",".join(str(k[1]) for k in part),"hourly":"precipitation","models":model,"forecast_hours":H,"timezone":"UTC"},timeout=120)
+                r=requests.get("https://api.open-meteo.com/v1/forecast",params={"latitude":",".join(str(k[0]) for k in part),"longitude":",".join(str(k[1]) for k in part),"hourly":"precipitation","models":model,"start_hour":CLOCK0,"end_hour":CLOCKN,"timezone":"UTC"},timeout=120)
+                if r.status_code==429:
+                    msg=str(r.text).lower()
+                    if "daily" in msg and "limit" in msg:
+                        raise DailyQuota("Open-Meteo daily quota exhausted; previous publication left untouched")
                 if r.status_code==200:
                     j=r.json(); j=j if isinstance(j,list) else [j]
-                    for k,o in zip(part,j): R[k]=(o["hourly"]["time"],o["hourly"]["precipitation"])
+                    if len(j)!=len(part): raise ValueError("partial batch")
+                    parsed=[hourly_mm(o,H) for o in j]
+                    if any(t[0]!=CLOCK0 or t[-1]!=CLOCKN for t,p in parsed): raise ValueError("wrong fixed forecast window")
+                    if reference is None: reference=parsed[0][0]
+                    if any(t!=reference for t,p in parsed): raise ValueError("mixed forecast clock")
+                    for k,row in zip(part,parsed): R[k]=row
                     break
                 print("HTTP",r.status_code,r.text[:120],flush=True); time.sleep(20*(att+1))
-            except Exception as e: print("err",str(e)[:100],flush=True); time.sleep(10*(att+1))
+            except DailyQuota:
+                raise SystemExit("Open-Meteo daily quota exhausted; previous publication left untouched") from None
+            except (ValueError, KeyError, TypeError, requests.RequestException) as e:
+                print("err",str(e)[:100],flush=True); time.sleep(10*(att+1))
         else: print("batch failed",s,flush=True)
         time.sleep(1.5)
     return R
@@ -38,30 +54,42 @@ for name,mid in MODELS.items():
     # per cell rolling max accumulation per window (mm) and start index
     cw={}
     for k,(t,p) in R.items():
-        p=[0.0 if v is None else float(v) for v in p]; d={}
-        for w in WIN:
-            best=-1; bi=0; acc=sum(p[:w])
-            best=acc
-            for i in range(1,len(p)-w+1):
-                acc+=p[i+w-1]-p[i-1]
-                if acc>best: best=acc; bi=i
-            d[w]=(best,bi)
-        cw[k]=d
+        cw[k]={w:rolling_complete(p,w) for w in WIN}
     M={"model_id":mid,"first_valid_utc":times[0],"last_valid_utc":times[-1],"cells":got,"P":{},"Q":{},"T":{}}
     for w in WIN:
         P=[None]*len(B); Q=[None]*len(B); T=[None]*len(B)
         for k,idx in cells.items():
             if k not in cw: continue
-            p,bi=cw[k][w]
+            best=cw[k][w]
+            if best is None: continue
+            p,bi=best
             for i in idx:
                 P[i]=int(round(p*10)); Q[i]=int(round(scs(p,B[i]["cn"])*10)); T[i]=bi
         M["P"][str(w)]=P; M["Q"][str(w)]=Q; M["T"][str(w)]=T
     ck=sorted(R.keys()); cidx={k:j for j,k in enumerate(ck)}
-    M["hp"]=[[int(round((0.0 if v is None else float(v))*10)) for v in R[k][1]] for k in ck]
+    M["hp"]=[[None if v is None else int(round(v*10)) for v in R[k][1]] for k in ck]
     co=[None]*len(B)
     for k,idx in cells.items():
         if k in cidx:
             for i in idx: co[i]=cidx[k]
     M["co"]=co
+    def full_count(w):
+        return sum(value is not None for value in M["P"][str(w)])
+    if full_count(120)<0.9*len(B):
+        out["models"][name]={"error":"insufficient complete-horizon coverage"}
+        continue
     out["models"][name]=M
-os.makedirs("data/flood",exist_ok=True); json.dump(out,open(OUT,"w"),separators=(",",":")); print("wrote",OUT,os.path.getsize(OUT),flush=True)
+if any(out["models"].get(k,{}).get("error") or k not in out["models"] for k in MODELS):
+    raise SystemExit("Incomplete same-horizon forecast; previous publication left untouched")
+os.makedirs("data/flood",exist_ok=True)
+tmp=None
+try:
+    with tempfile.NamedTemporaryFile(mode="w",encoding="utf-8",dir=os.path.dirname(OUT),delete=False) as f:
+        tmp=f.name
+        json.dump(out,f,separators=(",",":"),allow_nan=False)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp,OUT)
+finally:
+    if tmp and os.path.exists(tmp): os.unlink(tmp)
+print("wrote",OUT,os.path.getsize(OUT),flush=True)
