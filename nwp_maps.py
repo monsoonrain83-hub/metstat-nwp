@@ -496,7 +496,7 @@ def decode_flat(raw):
     ec = _ec(); g = ec.codes_new_from_message(raw)
     try: return np.asarray(ec.codes_get_values(g), np.float32)
     finally: ec.codes_release(g)
-def decode_regular(raw, *, expected_gem_precip=None):
+def decode_regular(raw, *, expected_gem_precip=None, expected_gem_snow24=None):
     """پیام GRIB2 شبکهٔ طول-عرض منظم → (آرایه با عرض صعودی از جنوب و طول -180..180، واحد)."""
     ec = _ec(); g = ec.codes_new_from_message(raw)
     try:
@@ -511,6 +511,14 @@ def decode_regular(raw, *, expected_gem_precip=None):
                 k('dataDate'), k('dataTime')
             ) != (int(run.strftime('%Y%m%d')), int(run.strftime('%H%M'))):
                 raise ValueError('unexpected GEM accumulation metadata')
+        if expected_gem_snow24 is not None:
+            run, step = expected_gem_snow24
+            k = lambda name: ec.codes_get(g, name)
+            if (k('discipline'), k('parameterCategory'), k('parameterNumber'), k('typeOfFirstFixedSurface'),
+                k('stepType'), k('stepUnits'), k('startStep'), k('endStep'), k('units'),
+                k('dataDate'), k('dataTime')) != (0, 1, 66, 'sfc', 'accum', 1, step-24, step, 'kg m**-2',
+                        int(run.strftime('%Y%m%d')), int(run.strftime('%H%M'))):
+                raise ValueError('unexpected GEM 24h snow water-equivalent metadata')
         ni, nj = int(ec.codes_get(g, 'Ni')), int(ec.codes_get(g, 'Nj')); v = np.asarray(ec.codes_get_values(g), np.float32).reshape(nj, ni)
         la1 = ec.codes_get(g, 'latitudeOfFirstGridPointInDegrees'); la2 = ec.codes_get(g, 'latitudeOfLastGridPointInDegrees')
         lo1 = ec.codes_get(g, 'longitudeOfFirstGridPointInDegrees'); di = ec.codes_get(g, 'iDirectionIncrementInDegrees')
@@ -758,6 +766,7 @@ class DwdV1Source(DwdIconSource):
 class MscGemSource(OfficialBase):
     """GEM GDPS (MSC Datamart: dd.weather.gc.ca/{تاریخ}/WXO-DD/model_gdps/15km/{HH}/{hhh}/…) شبکهٔ منظم ۰٫۱۵°."""
     ROOT = 'https://dd.weather.gc.ca/'
+    SNOW24 = 'Snow-Accum24h_Sfc'
     PRECIP_ACCUM = 'Precip-Accum_Sfc'  # Native GDPS total since forecast initialization; not rolling 1/3/6-hour totals.
     PAT = {'temperature_2m': r'^AirTemp_AGL-2m$', 'relative_humidity_2m': r'^RelativeHumidity_AGL-2m$', 'pressure_msl': r'^(Pressure_MSL|PressureMSL|MeanSeaLevelPressure|Pressure_MeanSeaLevel)$',
            'wind_u_component_10m': r'^WindU_AGL-10m$', 'wind_v_component_10m': r'^WindV_AGL-10m$', 'wind_gusts_10m': r'^WindGust.*AGL-10m$', 'cape': r'^CAPE_Sfc$',
@@ -827,12 +836,15 @@ class MscGemSource(OfficialBase):
         if raw is None: return None
         try:
             v, un = (decode_regular(raw, expected_gem_precip=(run,step)) if name == s.PRECIP_ACCUM
+                     else decode_regular(raw, expected_gem_snow24=(run,step)) if name == s.SNOW24
                      else decode_regular(raw))
         except Exception as e: log(f'  GEM رسمی: خواندن {name} گام {step} ناموفق ({type(e).__name__}: {e})'); return None
         if v.shape != (s.ny, s.nx):
             if not s.bad: s.bad = True; log(f'  ⚠ GEM رسمی: ابعاد {v.shape} با {(s.ny, s.nx)} فرق دارد؛ منبع رسمی کنار گذاشته شد')
             return None
         a = v[s.j0:s.j1, s.i0:s.i1].astype(np.float32)
+        if name == s.SNOW24 and (not np.isfinite(a).all() or np.any(a<0)):
+            return None
         if un.strip() in ('m', 'm of water equivalent'): a = a * 1000.0
         return a
     def read(s, run, vt, names):
@@ -855,6 +867,7 @@ class MscGemSource(OfficialBase):
             with ThreadPoolExecutor(6) as ex:
                 futs = {n: ex.submit(s._field, run, step, mp[n]) for n in names if n in mp and n != 'precipitation'}
                 pf = ex.submit(rain_interval) if ('precipitation' in names and 'precipitation' in mp) else None
+                snow24 = ex.submit(s._field,run,step,s.SNOW24) if ('snowfall_water_equivalent' in names and step>=24 and step%6==0) else None
                 for n, f in futs.items():
                     a = f.result()
                     if a is None: continue
@@ -864,6 +877,10 @@ class MscGemSource(OfficialBase):
                         p = int(n.split('_')[-1][:-3]); lo, hi = {1000: (-500, 500), 925: (400, 1100), 850: (1000, 1800), 700: (2500, 3300), 500: (4800, 6000), 300: (8500, 9800), 250: (9500, 11000), 200: (11000, 12500)}[p]
                         mval = float(np.nanmean(a)); a = a * 10.0 if (lo <= mval * 10 <= hi and not lo <= mval <= hi) else a
                     out[n] = a
+                if snow24 is not None:
+                    official_snow24=snow24.result()
+                    if official_snow24 is not None:
+                        out['_gem_snow24_native']=official_snow24
                 interval = pf.result() if pf is not None else None
                 if interval is not None:
                     out['precipitation'] = interval
@@ -1656,7 +1673,7 @@ class Engine:
                 field, extra = out
                 if s.mm and rk in ('iran', 'fars', 'me'): s.mm.sink(mkey, rk, pid, run, vt, field, extra)
                 if s.sink_only: continue                         # r115: فقط برای مالتی‌مدل؛ نقشهٔ تک‌مدل را job مدل می‌سازد
-                if P.get('skip_empty') and not (np.nanmax(field) >= 0.1): continue
+                if P.get('skip_empty') and not (mkey == 'gem' and pid in ('snow24','snow24r')) and not (np.nanmax(field) >= 0.1): continue
                 styles_ = contour_marks(pid) if extra.get('cont') is not None else {}
                 if styles_:
                     extra = dict(extra, special_levels=styles_)
@@ -1899,6 +1916,14 @@ class Engine:
     def make(s, P, pid, st, D, R, vt, lead, dt_h):
         mkey = st.model; d = D.get('main', {}); src = st.srcs['main']
         I = lambda a, order=1: R.interp(src, a, order)
+        if mkey == 'gem' and pid in ('snow24','snow24r'):
+            native=d.get('_gem_snow24_native')
+            if native is None:
+                return None
+            f=I(native)
+            if not P.get('raw'):
+                f=f*s.precip_factor(st,R)
+            return f,dict(note='ECCC native 24h snow water equivalent (mm)' + (' · terrain adjusted' if not P.get('raw') else ''))
         if R.key == 'me' and pid.startswith('tanom'):                    # اقلیم ایستگاهی فقط روی کادر ایران تعریف است
             o = s.make(P, pid, st, D, R.iran, vt, lead, dt_h)
             return None if o is None else (R.from_iran(o[0]), {})
