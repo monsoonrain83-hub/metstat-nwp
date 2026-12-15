@@ -23,6 +23,17 @@ MINMAX_EN = {'max': 'model maximum', 'min': 'model minimum'}
 SC_VOTE = ('sigwx',)           # پارامترهای رده‌ای: رأی وزنی به‌جای میانگین
 
 
+def verified_snow_input(pid, model, meta):
+    if pid != 'snow24' or model != 'gem':
+        return True
+    note=meta.get('note') if isinstance(meta,dict) else None
+    if isinstance(note, np.ndarray):
+        if note.ndim != 0 or note.dtype.kind != 'U':
+            return False
+        note=note.item()
+    return isinstance(note,str) and note == 'ECCC native 24h snow water equivalent (mm) · terrain adjusted'
+
+
 def mm_extend_params(PARAMS):
     """پارامترهایی که در nwp_maps فقط برای ECMWF بودند، برای بقیهٔ مدل‌های مالتی‌مدل هم فعال می‌شود (اگر متغیرش در Open-Meteo باشد، میدان ساخته می‌شود؛ وگرنه فقط از ترکیب حذف می‌شود)."""
     allm = ['ecmwf', 'gfs', 'gfs25', 'icon', 'ukmo', 'gem']
@@ -69,7 +80,7 @@ class MMCombiner:
     def sink(s, mkey, rk, pid, run, vt, field, extra):
         if mkey not in SOURCES or run.hour not in (0, 12) or pid not in s.nm.PARAMS or pid not in s.pmm: return
         if not 0 <= (vt - run).total_seconds() / 3600 <= 120: return      # فقط پارامترهای مالتی‌مدل (بدون گروه وزنی مثل w10 رد می‌شوند)
-        if field is None: return
+        if field is None or not verified_snow_input(pid,mkey,extra): return
         k = (rk, pid, run, vt)
         with s.lock:
             if k in s.done: return
@@ -186,6 +197,8 @@ class MMCombiner:
         nm = s.nm; rk, pid, run, vt = k; P0 = nm.PARAMS[pid]; lead = int(round((vt - run).total_seconds() / 3600))
         if 'ecmwf' not in pick or 'gfs' not in pick: return 0  # mandatory core models for every field/time
         s.begin(run); rid = f'{run:%Y%m%d%H}'; R = s.eng.regions[rk]; D = {m: s.load(s.idx[k][src]) for m, src in pick.items()}
+        pick = {m:src for m,src in pick.items() if verified_snow_input(pid,src,D[m])}
+        D={m:D[m] for m in pick}
         wts, season, _ = W.weights(s.grp(pid), vt, list(pick.values()), pid=pid, secondary=(P0['kind'] == 'sec'))
         if not wts: return 0
         made = 0
