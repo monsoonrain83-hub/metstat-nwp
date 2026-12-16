@@ -6,3 +6,5 @@ matplotlib==3.10.8
 eccodes==2.50.1
 eccodeslib==2.50.2.38
 eckitlib==2.5.1.38
+netCDF4==1.7.4
+cftime==1.6.5

@@ -1,5 +1,5 @@
-# ECMWF World automatic cycle candidate
-No active workflow, secrets, map files, host source snapshots, or enabled server changes are included. The region publishers remain unchanged. The example job belongs inside the existing `nwp.yml` only after staging and approval. GFS needs its native adapter before it can use this worker; it is never silently advanced or dropped.
+# ECMWF and GFS World automatic cycle candidates
+No active workflow, secrets, map files, host source snapshots, or enabled server changes are included. The region publishers remain unchanged. The example job belongs inside the existing `nwp.yml` only after staging and approval. The GFS adapter uses exact-run UCAR NCSS 0.25° data and stages the same three height/RH products currently available on the live GFS World view. Neither family is silently advanced or dropped.
  
 1. Build a whole exact run at the current public horizon with `ec-render/build_cycle.py` using official ECMWF GRIB and only the required ranges.
 2. Review the host adapter against the actual public NWP site's authenticated PHP uploader. The public repository mirror is a different version. The preparer intentionally refuses it if secure header support is absent. Run server tests in an isolated copy first. The World route is default-off and cannot write the legacy publisher namespace.
