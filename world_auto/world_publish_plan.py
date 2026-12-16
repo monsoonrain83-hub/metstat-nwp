@@ -6,7 +6,7 @@ import re
 from PIL import Image
 
 FAMILIES={'ecmwf','gfs'}
-PRODUCTS={'z500','z700','z850','p6','sfc','t2m','w200','w250','w300','w500'}
+PRODUCTS={'z500','z700','z850','p6','sfc','t2m','w200','w250','w300','w500','thk1000'}
 GEOMETRY={'projection':'EPSG:4326 equirectangular','bbox':[-180,-90,180,90],'size':[2880,1440]}
 LIMIT=6*1024*1024
 
