@@ -18,3 +18,39 @@ jobs:
           n=$(gh run list --repo "$GITHUB_REPOSITORY" -w nwp.yml -L 20 --json status -q '[.[]|select(.status=="in_progress" or .status=="queued" or .status=="waiting" or .status=="pending" or .status=="requested")]|length')
           echo "active nwp runs: $n"
           if [ "$n" = "0" ]; then gh workflow run nwp.yml --repo "$GITHUB_REPOSITORY" --ref main; echo "started nwp"; fi
+  world:
+    name: World forecast (${{ matrix.model }})
+    if: github.ref == 'refs/heads/main' && vars.METSTAT_WORLD_PRODUCTION == '1'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    concurrency:
+      group: metstat-world-live-${{ matrix.model }}
+      cancel-in-progress: false
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        model: [gfs, ecmwf]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r world_auto/requirements.txt
+      - name: Publish only the exact native cycle when ready
+        env:
+          MODEL: ${{ matrix.model }}
+          METSTAT_WORLD_AUTO: '1'
+          MX_KEY: ${{ secrets.MX_KEY }}
+        run: |
+          set -euo pipefail
+          case "$MODEL" in
+            gfs) script=world_auto/world_gfs_job.py ;;
+            ecmwf) script=world_auto/world_job.py ;;
+            *) exit 2 ;;
+          esac
+          python "$script" --work "$RUNNER_TEMP/world-$MODEL" --wait-minutes 0 --publish

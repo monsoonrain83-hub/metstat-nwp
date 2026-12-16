@@ -1,0 +1,49 @@
+jobs:
+  world_ecmwf:
+    name: Publish ECMWF World after native source is ready
+    if: ${{ github.ref_name == 'main' && vars.METSTAT_WORLD_AUTO == '1' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 140
+    permissions:
+      contents: read
+    concurrency:
+      group: world-ecmwf-live
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install the tested fixed World renderer dependencies
+        run: pip install -r world_auto/requirements.txt
+      - name: Publish the exact ready ECMWF cycle
+        env:
+          METSTAT_WORLD_AUTO: "1"
+          MX_KEY: ${{ secrets.MX_KEY }}
+        run: python world_auto/world_job.py --work "$RUNNER_TEMP/world" --publish
+  world_gfs:
+    name: Publish GFS World after native source is ready
+    if: ${{ github.ref_name == 'main' && vars.METSTAT_WORLD_GFS_AUTO == '1' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 140
+    permissions:
+      contents: read
+    concurrency:
+      group: world-gfs-live
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install the tested fixed World renderer dependencies
+        run: pip install -r world_auto/requirements.txt
+      - name: Publish the exact ready GFS cycle
+        env:
+          METSTAT_WORLD_AUTO: "1"
+          MX_KEY: ${{ secrets.MX_KEY }}
+        run: python world_auto/world_gfs_job.py --work "$RUNNER_TEMP/world" --publish

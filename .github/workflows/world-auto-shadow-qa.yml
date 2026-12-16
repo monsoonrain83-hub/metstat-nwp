@@ -1,0 +1,72 @@
+name: World forecast end-to-end staging audit
+on:
+  push:
+    branches: ['feature/world-auto-cycle-20261216']
+    paths: ['.github/workflows/world-auto-shadow-qa.yml']
+permissions:
+  contents: read
+concurrency:
+  group: world-auto-stage-only
+  cancel-in-progress: false
+jobs:
+  verify-stage:
+    if: github.ref == 'refs/heads/feature/world-auto-cycle-20261216'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - model: ecmwf
+            horizon: 78
+          - model: gfs
+            horizon: 66
+    env:
+      PYTHONPATH: ${{ github.workspace }}/world_auto
+      MODEL: ${{ matrix.model }}
+      HORIZON: ${{ matrix.horizon }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r world_auto/requirements.txt
+      - name: Reproduce full World stage against verified native 06Z inventories
+        shell: bash
+        run: |
+          set -euo pipefail
+          DEST="$RUNNER_TEMP/verified-world"
+          export MPLCONFIGDIR="$RUNNER_TEMP/mpl"
+          unset MX_KEY METSTAT_WORLD_AUTO METSTAT_WORLD_GFS_AUTO
+          RUN="2026-12-16T06:00:00+00:00"
+          if [ "$MODEL" = ecmwf ]; then
+            python world_auto/ec-render/build_cycle.py --run="$RUN" --through="$HORIZON" --out="$DEST" --palettes=world_auto/ec-render/palettes.body
+          else
+            readarray -t LEADS < <(seq 6 6 "$HORIZON")
+            python world_auto/ec-render/gfs_ucar.py --run="$RUN" --lead "${LEADS[@]}" --out="$DEST" --palette=world_auto/ec-render/palettes.body
+          fi
+      - name: Validate all new files with the current read-only site baseline
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --max-time 30 --max-filesize 200000 'https://wtafkik.ir/online/data/world-zoom-v1/manifest-gfs00-ec18-plus78-v1.json' -o "$RUNNER_TEMP/baseline.json"
+          python - <<'PY'
+          from pathlib import Path
+          import os, json
+          from datetime import datetime, timezone
+          from world_publish_plan import plan
+          root=Path(os.environ['RUNNER_TEMP'])
+          _, files=plan((root/'baseline.json').read_bytes(),root/'verified-world',os.environ['MODEL'],'2026121606',datetime.now(timezone.utc))
+          assert len(files)==(130 if os.environ['MODEL']=='ecmwf' else 33)
+          (root/'verified-world'/'validation.json').write_text(json.dumps({'model':os.environ['MODEL'],'count':len(files),'web_writes':False}))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: world-verified-receipt-${{ matrix.model }}
+          path: |
+            ${{ runner.temp }}/verified-world/render-receipt.json
+            ${{ runner.temp }}/verified-world/validation.json
+          retention-days: 2
+          if-no-files-found: error
