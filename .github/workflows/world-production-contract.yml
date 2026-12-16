@@ -1,0 +1,37 @@
+name: World production wiring safety check
+on:
+  push:
+    branches: ['feature/world-auto-cycle-20261216']
+    paths: ['.github/workflows/world-production-contract.yml']
+permissions:
+  contents: read
+jobs:
+  guard:
+    if: github.ref == 'refs/heads/feature/world-auto-cycle-20261216'
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install PyYAML==6.0.2
+      - name: Assert the old watchdog stays unchanged and new code compiles
+        run: |
+          python -m compileall -q world_auto
+          php -l world_auto/world_writer.php
+          python - <<'PY'
+          import ast, pathlib, urllib.request, yaml
+          f=pathlib.Path('.github/workflows/nwp-watchdog.yml').read_text()
+          ref=urllib.request.urlopen('https://raw.githubusercontent.com/monsoonrain83-hub/metstat-nwp/13eb33c8a1bac59ea7091c62dcf7897454ebdadb/.github/workflows/nwp-watchdog.yml',timeout=15).read().decode('utf-8')
+          f,r=[yaml.load(x,Loader=yaml.BaseLoader) for x in (f,ref)]
+          assert f['on']==r['on'] and f['jobs']['watch']==r['jobs']['watch'] and f['permissions']==r['permissions']
+          w=f['jobs']['world']
+          assert w['if']=="github.ref == 'refs/heads/main' && vars.METSTAT_WORLD_PRODUCTION == '1'"
+          assert set(w['strategy']['matrix']['model'])=={'gfs','ecmwf'}
+          assert w['permissions']=={'contents':'read'} and w['concurrency']['cancel-in-progress']=='false'
+          assert len([x for x in ast.parse(pathlib.Path('world_auto/world_job.py').read_text()).body if getattr(x,'name','')=='qualifies'])==1
+          print('Untouched regional watchdog; World disabled by default; both models recognized.')
+          PY
