@@ -5,7 +5,7 @@ declare(strict_types=1);
  * No regional dispatch, cleanup, arbitrary path, or execution is exposed here.
  */
 const WW_MODELS = ['ecmwf', 'gfs'];
-const WW_PARAMS = ['p6','sfc','t2m','w200','w250','w300','w500','z500','z700','z850'];
+const WW_PARAMS = ['p6','sfc','t2m','w200','w250','w300','w500','z500','z700','z850','thk1000'];
 const WW_GEOM = ['projection'=>'EPSG:4326 equirectangular','bbox'=>[-180,-90,180,90],'size'=>[2880,1440]];
 function ww_window(string $m, string $run): array {
     if (!in_array($m,WW_MODELS,true) || !preg_match('/^20[0-9]{6}(00|06|12|18)$/D',$run)) throw new InvalidArgumentException('identity');
