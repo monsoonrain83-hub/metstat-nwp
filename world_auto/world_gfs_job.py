@@ -1,6 +1,7 @@
 """Guarded GFS sidecar run by the existing forecast workflow, not a new cron."""
 from datetime import datetime,timedelta,timezone
-import argparse,json,os,subprocess,time
+import argparse,json,os,subprocess,time,sys
+from urllib.error import HTTPError,URLError
 from pathlib import Path
 import requests
 from publish_world import get,POINTER,deploy
@@ -21,18 +22,26 @@ def run_job(work: Path, publish: bool, minutes: int) -> None:
     if iso_run(active['run'])>=expected:
         print(json.dumps({'state':'already-published','run':tag}));return
     through=max(x['s'] for x in active['frames'])
+    # Listing is not readiness; the native endpoint must decode the terminal lead.
+    source=Path(__file__).resolve().parent
+    sys.path.insert(0,str(source/'ec-render'))
+    from gfs_ucar import inputs as native_inputs
     deadline=time.monotonic()+60*minutes
     while True:
         if datetime.now(timezone.utc)-expected>=timedelta(hours=6):
             print(json.dumps({'state':'superseded','run':tag}));return
         status,raw=fetch(CATALOG)
-        if status==200 and ucar_run_listed(raw,expected):break
+        if status==200 and ucar_run_listed(raw,expected):
+            try:
+                native_inputs(expected,through)
+                break
+            except (HTTPError,URLError,TimeoutError,ValueError,OSError):
+                pass
         if time.monotonic()>=deadline:
             print(json.dumps({'state':'waiting-for-ucar-partition','run':tag}));return
         time.sleep(min(120,max(0,deadline-time.monotonic())))
     work.mkdir(parents=True,exist_ok=True)
     stage=work/('gfs-world-'+tag)
-    source=Path(__file__).resolve().parent
     subprocess.run([os.sys.executable,str(source/'ec-render/gfs_ucar.py'),'--run',expected.isoformat(),
                     '--lead',*map(str,range(6,through+1,6)),'--out',str(stage.absolute()),
                     '--palette',str(source/'ec-render/palettes.body')],check=True,
