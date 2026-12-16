@@ -21,7 +21,22 @@ jobs:
           BASE=https://wtafkik.ir/online
           status=$(curl --silent --show-error --max-time 30 --max-filesize 8192 -o "$RUNNER_TEMP/host-world.json" -w '%{http_code}' -X POST -H "X-Upload-Key: $MX_KEY" "$BASE/world-auto-publish.php?a=world_status")
           printf 'World host authentication: HTTP %s\n' "$status"
-          test "$status" = 200
+          if [ "$status" != 200 ]; then
+            python - <<'PY'
+          from pathlib import Path
+          import os,json
+          f=Path(os.environ['RUNNER_TEMP'])/'host-world.json'
+          b=f.read_bytes()[:8192] if f.exists() else b''
+          try:
+              x=json.loads(b)
+              k=x.get('error') if isinstance(x,dict) else None
+              print({'forbidden':'Application rejected credential','World publisher requires header authentication':'Application did not receive the expected header','World unavailable':'Application config unreadable'}.get(k,'Other application response'))
+          except (ValueError, UnicodeError):
+              x=b.lower()
+              print('Site security challenge observed' if b'bitninja' in x or b'recaptcha' in x or b'captcha' in x else 'Non-JSON host denial; no cause inferred')
+          PY
+            exit 1
+          fi
           curl -fsS --max-time 30 --max-filesize 200000 "$BASE/data/world-zoom-v1/manifest-live-v1.json" -o "$RUNNER_TEMP/manifest-world.json"
           python - <<'PY'
           import json,hashlib,os
