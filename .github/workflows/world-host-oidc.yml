@@ -1,0 +1,40 @@
+name: Verify short-lived World publisher identity
+on:
+  push:
+    branches: ['feature/world-parameters-20261216']
+    paths: ['.github/workflows/world-host-oidc.yml']
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  verify-readonly:
+    if: github.ref == 'refs/heads/feature/world-parameters-20261216'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate genuine GitHub token in PHP; explicitly disallow write scope
+        run: |
+          python - <<'PY'
+          import json,os,subprocess
+          from urllib.parse import quote
+          from urllib.request import Request,urlopen
+          origin='https://token.actions.githubusercontent.com/'
+          def get(url,headers=None):
+              with urlopen(Request(url,headers=headers or {}),timeout=15) as r:
+                  raw=r.read(100001)
+                  assert len(raw)<=100000
+                  return json.loads(raw)
+          url=os.environ['ACTIONS_ID_TOKEN_REQUEST_URL']
+          h={'Authorization':'Bearer '+os.environ['ACTIONS_ID_TOKEN_REQUEST_TOKEN']}
+          audience='https://wtafkik.ir/online/world-auto-publish.php'
+          token=get(url+('&' if '?' in url else '?')+'audience='+quote(audience,safe=''),h)['value']
+          metadata=get(origin+'.well-known/openid-configuration')
+          jwks_uri=metadata['jwks_uri']
+          assert jwks_uri==origin+'.well-known/jwks'
+          keys=get(jwks_uri)
+          cmd='require "world_auto/world_oidc.php"; $d=json_decode(file_get_contents("php://stdin"),true,24,JSON_THROW_ON_ERROR); if (!wo_verify($d["token"],$d["keys"],time(),true)||wo_verify($d["token"],$d["keys"],time(),false)) exit(1); echo "Genuine GitHub token verified for read-only staging only.\n";'
+          subprocess.run(['php','-r',cmd],input=json.dumps({'token':token,'keys':keys}),text=True,check=True)
+          PY
