@@ -1,0 +1,8 @@
+# ECMWF World automatic cycle candidate
+No active workflow, secrets, map files, host source snapshots, or enabled server changes are included. The region publishers remain unchanged. The example job belongs inside the existing `nwp.yml` only after staging and approval. GFS needs its native adapter before it can use this worker; it is never silently advanced or dropped.
+ 
+1. Build a whole exact run at the current public horizon with `ec-render/build_cycle.py` using official ECMWF GRIB and only the required ranges.
+2. Review the host adapter against the actual public NWP site's authenticated PHP uploader. The public repository mirror is a different version. The preparer intentionally refuses it if secure header support is absent. Run server tests in an isolated copy first. The World route is default-off and cannot write the legacy publisher namespace.
+3. Verify account quota (not just the volume space) and a host backup. Prime the stable manifest with the exact known-good baseline, add the tested read-only viewer pointer, and establish the explicit account capacity approval separately. No run files are installed by this branch.
+4. Enable the guard only after both host and runner agree. Each release checks every staged public map before switching the stable pointer, then reads it back and verifies its digest. A confirmed failed publication is reverted conditionally, never over another writer. No automated retention/deletion is enabled in this initial stage.
+5. Call the result operational only after consecutive same-run public receipts. No model may regress or drop an already-live product just because a new run is partial.
