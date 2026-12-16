@@ -18,7 +18,8 @@ jobs:
       - name: Validate genuine GitHub token in PHP; explicitly disallow write scope
         run: |
           python - <<'PY'
-          import json,os,subprocess
+          import json,os,subprocess,hashlib
+          from urllib.error import HTTPError
           from urllib.parse import quote
           from urllib.request import Request,urlopen
           origin='https://token.actions.githubusercontent.com/'
@@ -37,4 +38,22 @@ jobs:
           keys=get(jwks_uri)
           cmd='require "world_auto/world_oidc.php"; $d=json_decode(file_get_contents("php://stdin"),true,24,JSON_THROW_ON_ERROR); if (!wo_verify($d["token"],$d["keys"],time(),true)||wo_verify($d["token"],$d["keys"],time(),false)) exit(1); echo "Genuine GitHub token verified for read-only staging only.\n";'
           subprocess.run(['php','-r',cmd],input=json.dumps({'token':token,'keys':keys}),text=True,check=True)
+          try:
+              with urlopen(Request(audience+'?a=world_status', data=b'', headers={'X-World-OIDC':token}, method='POST'),timeout=22) as r:
+                  ack=json.loads(r.read(8192))
+          except HTTPError as ex:
+              b=ex.read(4096)
+              try:
+                  finding=json.loads(b).get('error')
+              except (UnicodeError,ValueError,AttributeError):
+                  finding=None
+              known={'World identity scope rejected','World issuer keys unavailable','World identity signature rejected','World status requires OIDC header authentication','World pointer unavailable'}
+              text=finding if finding in known else ('site security verification' if (b'captcha' in b.lower() or b'bitninja' in b.lower()) else 'unclassified response')
+              raise SystemExit('Host verified result: HTTP '+str(ex.code)+'; '+text)
+          pointer='https://wtafkik.ir/online/data/world-zoom-v1/manifest-live-v1.json'
+          with urlopen(pointer,timeout=20) as r:
+              digest=hashlib.sha256(r.read(200001)).hexdigest()
+          assert ack=={'ok':True,'namespace':'world-zoom-v1','writable':False,'manifest_sha256':digest}
+          print('cPanel host verified GitHub short-lived identity, no write access and exact public manifest match.')
+
           PY
