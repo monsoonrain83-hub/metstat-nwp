@@ -2,7 +2,7 @@ name: World production wiring safety check
 on:
   push:
     branches: ['feature/world-auto-cycle-20261216']
-    paths: ['.github/workflows/world-production-contract.yml']
+    paths: ['.github/workflows/world-production-contract.yml', '.github/workflows/nwp-watchdog.yml', 'world_auto/world_job.py', 'world_auto/world_gfs_job.py', 'world_auto/world_writer.php']
 permissions:
   contents: read
 jobs:
