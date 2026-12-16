@@ -1,3 +1,41 @@
+"""No I/O. Qualify the inventory of every required ECMWF World lead."""
+from datetime import datetime, timedelta
+import json
+
+UPPER = {('pl',p,str(h)) for p in ('gh','r') for h in (500,700,850)} | {
+    ('pl',p,str(h)) for p in ('u','v') for h in (200,250,300,500)}
+SURFACE = {('sfc',p,'') for p in ('sp','2t','2d','10u','10v','msl','tp')}
+
+def qualifies(run:datetime,through:int,inventories:dict[int,bytes])->bool:
+    """True only when each necessary key is present once on the exact cycle/lead."""
+    if run.utcoffset()!=timedelta(0) or run.hour not in (0,6,12,18) or any((run.minute,run.second,run.microsecond)):
+        return False
+    if type(through) is not int or not 6<=through<=(144 if run.hour in (6,18) else 360) or through%6:
+        return False
+    if set(inventories)!=set(range(0,through+1,6)):
+        return False
+    for lead,b in inventories.items():
+        if not b or len(b)>250000: return False
+        required = UPPER | SURFACE if lead else {('sfc','tp','')}
+        seen=set()
+        try:
+            for raw in b.splitlines():
+                row=json.loads(raw)
+                lev=row.get('levtype')
+                key=(lev,row.get('param'),row.get('levelist','') if lev=='pl' else '')
+                if key not in required: continue
+                if key in seen or any(row.get(k)!=v for k,v in (
+                  ('date',run.strftime('%Y%m%d')),('time',run.strftime('%H00')),('step',str(lead)),
+                  ('domain','g'),('stream','oper'),('type','fc'),('class','od'))):
+                    return False
+                off,n=row.get('_offset'),row.get('_length')
+                if type(off) is not int or off<0 or type(n) is not int or not 16<n<=3000000:
+                    return False
+                seen.add(key)
+        except (ValueError,TypeError,AttributeError): return False
+        if seen!=required: return False
+    return True
+
 """One exact-cycle World job, called by the existing publisher workflow."""
 import argparse
 from datetime import datetime,timedelta,timezone
@@ -10,7 +48,7 @@ from world_cycle import due_cycle
 from world_publish_plan import iso_run
 from publish_world import get, POINTER, deploy
 from shadow_world import fetch
-from world_cycle import readiness
+from concurrent.futures import ThreadPoolExecutor
 
 def main() -> None:
     p=argparse.ArgumentParser(description=__doc__)
@@ -37,13 +75,15 @@ def main() -> None:
     while True:
         if datetime.now(timezone.utc)-expected>=timedelta(hours=6):
             print(json.dumps({'state':'superseded','run':cycle}));return
-        ok=True
-        for lead in [6,through]:
-            code,body=fetch(url(lead))
-            if readiness('ecmwf',expected,lead,code,body.decode('utf8',errors='replace'))!='ready':
-                ok=False
-                break
-        if ok:break
+        code,tail=fetch(url(through))
+        if code==200:
+            # Index arrival is cheap; verify all expected fields before starting the renderer.
+            parts={through:tail}
+            leads=[h for h in range(0,through,6)]
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                checks=list(pool.map(lambda h: fetch(url(h)),leads))
+            parts.update({h:b for h,(status,b) in zip(leads,checks) if status==200})
+            if qualifies(expected,through,parts):break
         if time.monotonic()>=deadline:
             print(json.dumps({'state':'waiting-for-provider','run':cycle}));return
         time.sleep(min(120,max(0,deadline-time.monotonic())))
