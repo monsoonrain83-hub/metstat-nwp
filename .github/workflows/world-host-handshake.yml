@@ -1,0 +1,34 @@
+name: World authenticated host read-only handshake
+on:
+  push:
+    branches: ['feature/world-parameters-20261216']
+    paths: ['.github/workflows/world-host-handshake.yml']
+permissions:
+  contents: read
+jobs:
+  handshake:
+    if: github.ref == 'refs/heads/feature/world-parameters-20261216'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Check the isolated host gateway without writing any data
+        env:
+          MX_KEY: ${{ secrets.MX_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$MX_KEY"
+          BASE=https://wtafkik.ir/online
+          status=$(curl --silent --show-error --max-time 30 --max-filesize 8192 -o "$RUNNER_TEMP/host-world.json" -w '%{http_code}' -X POST -H "X-Upload-Key: $MX_KEY" "$BASE/world-auto-publish.php?a=world_status")
+          printf 'World host authentication: HTTP %s\n' "$status"
+          test "$status" = 200
+          curl -fsS --max-time 30 --max-filesize 200000 "$BASE/data/world-zoom-v1/manifest-live-v1.json" -o "$RUNNER_TEMP/manifest-world.json"
+          python - <<'PY'
+          import json,hashlib,os
+          from pathlib import Path
+          p=Path(os.environ['RUNNER_TEMP'])
+          a=json.loads((p/'host-world.json').read_bytes())
+          d=hashlib.sha256((p/'manifest-world.json').read_bytes()).hexdigest()
+          assert a=={'ok':True,'namespace':'world-zoom-v1','writable':False,'manifest_sha256':d}, 'World proof did not match the public pointer'
+          print('Existing repository credential authenticates to the dedicated World host; no writes allowed, public pointer matches.')
+          PY
