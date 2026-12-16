@@ -1,0 +1,47 @@
+name: Verify ECMWF World thickness for all visible leads
+on:
+  push:
+    branches: ['feature/world-parameters-20261216']
+    paths: ['.github/workflows/world-ecmwf-thickness-check.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/feature/world-parameters-20261216'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r world_auto/requirements.txt
+      - name: Build and verify thirteen native thickness leads with legacy products retained
+        env:
+          PYTHONPATH: ${{ github.workspace }}/world_auto
+        run: |
+          set -euo pipefail
+          unset MX_KEY METSTAT_WORLD_AUTO
+          export MPLCONFIGDIR="$RUNNER_TEMP/mpl"
+          python world_auto/ec-render/build_cycle.py --run 2026-12-16T06:00:00+00:00 --through 78 --with-thickness --out "$RUNNER_TEMP/thickness-world" --palettes world_auto/ec-render/palettes.body
+          curl -fsS --max-time 30 --max-filesize 200000 https://wtafkik.ir/online/data/world-zoom-v1/manifest-live-v1.json -o "$RUNNER_TEMP/site-baseline.json"
+          python - <<'PY'
+          from pathlib import Path
+          import json,os
+          from datetime import datetime,timezone
+          from world_publish_plan import plan
+          p=Path(os.environ["RUNNER_TEMP"])
+          _,rows=plan((p/'site-baseline.json').read_bytes(),p/'thickness-world','ecmwf','2026121606',datetime.now(timezone.utc))
+          assert len(rows)==143
+          assert sum('/thk1000_' in name for name in rows)==13
+          (p/'thickness-world'/'validation.json').write_text(json.dumps({'count':len(rows),'thickness':13,'sites_written':0}))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ecmwf-world-thickness-receipts
+          retention-days: 3
+          path: |
+            ${{ runner.temp }}/thickness-world/render-receipt.json
+            ${{ runner.temp }}/thickness-world/validation.json
