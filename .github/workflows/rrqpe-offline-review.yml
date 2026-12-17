@@ -1,0 +1,32 @@
+name: RRQPE offline review
+on:
+  pull_request:
+    paths:
+      - 'review/rrqpe-offline/**'
+      - '.github/workflows/rrqpe-offline-review.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: review/rrqpe-offline
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install binary dependencies
+        run: |
+          python -m pip install --only-binary=:all: -r requirements-offline.txt
+      - name: Test against fixtures (no publishing)
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          python safe_unit_tests.py
+          python validate_offline.py
