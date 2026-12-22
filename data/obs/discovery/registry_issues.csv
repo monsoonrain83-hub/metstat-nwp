@@ -1,7 +1,5 @@
 ﻿id,name,issue,detail
-17188,Uşak Arpt,wmo_not_reporting,17188
 345810,Urda,wmo_not_reporting,34581
-350670,Esil',wmo_not_reporting,35067
 354490,Nura,wmo_not_reporting,35449
 355320,Mugodzarskaja,wmo_not_reporting,35532
 356870,Karazhal,wmo_not_reporting,35687
@@ -14,16 +12,24 @@
 368910,Cilik,wmo_not_reporting,36891
 368970,Assi,wmo_not_reporting,36897
 373090,Oni,wmo_not_reporting,37309
+37661,Shaki,wmo_not_reporting,37661
 376770,Khaltan,wmo_not_reporting,37677
+37729,Gadabay,wmo_not_reporting,37729
+37740,Qabala,wmo_not_reporting,37740
 377470,Evlakh Airport,wmo_not_reporting,37747
 377590,Shamakhy,wmo_not_reporting,37759
 377810,Aragac H/M,wmo_not_reporting,37781
+37832,Barda,wmo_not_reporting,37832
 378440,Kurdamir,wmo_not_reporting,37844
+37851,Baku (Khurdalan),wmo_not_reporting,37851
 378630,Gyandzha,wmo_not_reporting,37863
+37905,Beylagan Aerodrome,wmo_not_reporting,37905
 379140,Imishly,wmo_not_reporting,37914
+37925,Neftchala,wmo_not_reporting,37925
 379590,Kapan,wmo_not_reporting,37959
 379720,Bilasuvar,wmo_not_reporting,37972
 379780,Gyoytapa,wmo_not_reporting,37978
+37989,Astara,wmo_not_reporting,37989
 380490,Cirik-Rabat,wmo_not_reporting,38049
 382320,Akkuduk,wmo_not_reporting,38232
 382610,Ak-Depe,wmo_not_reporting,38261
@@ -77,7 +83,6 @@
 405900,Managish,wmo_not_reporting,40590
 405920,Wafra,wmo_not_reporting,40592
 405940,Nuwasib,wmo_not_reporting,40594
-40602,Rabiah,wmo_not_reporting,40602
 406040,Sinjar,wmo_not_reporting,40604
 406050,Zakho,wmo_not_reporting,40605
 406060,Duhook,wmo_not_reporting,40606
@@ -89,32 +94,7 @@
 406200,Halabcha,wmo_not_reporting,40620
 406220,Chem-Chamal,wmo_not_reporting,40622
 406230,Sulymaniyah,wmo_not_reporting,40623
-40627,Al Kaem,wmo_not_reporting,40627
-40629,Anah,wmo_not_reporting,40629
-40631,Baiji,wmo_not_reporting,40631
-40632,Tuz,wmo_not_reporting,40632
-40633,Tikrit,wmo_not_reporting,40633
-40634,Hadithah,wmo_not_reporting,40634
-40637,Khanaqin,wmo_not_reporting,40637
-40638,Al Khalis,wmo_not_reporting,40638
-40642,Rutbah,wmo_not_reporting,40642
-40645,Ramadi,wmo_not_reporting,40645
-40646,Heet,wmo_not_reporting,40646
-40655,Ainaltamer,wmo_not_reporting,40655
-40656,Kerbela,wmo_not_reporting,40656
-40657,Hella,wmo_not_reporting,40657
 406580,Nukheb,wmo_not_reporting,40658
-40660,Azizyah,wmo_not_reporting,40660
-40662,Badrah,wmo_not_reporting,40662
-40665,Kut-Al-Hai,wmo_not_reporting,40665
-40666,Ali Algharbi,wmo_not_reporting,40666
-40672,Diwaniya,wmo_not_reporting,40672
-40674,Samawa,wmo_not_reporting,40674
-40675,Rafaei,wmo_not_reporting,40675
-40676,Nasiriya,wmo_not_reporting,40676
-40680,Amarah,wmo_not_reporting,40680
-40690,Basrah Airport,wmo_not_reporting,40690
-40691,Al-Fao,wmo_not_reporting,40691
 40705,MESHKINSHAHR,wmo_not_reporting,40705
 40707,SAHAND,wmo_not_reporting,40707
 40714,GERMI,wmo_not_reporting,40714
@@ -152,8 +132,6 @@
 408690,NEIRIZE EARS,wmo_not_reporting,40869
 40881,JAZIREH LAVAN,wmo_not_reporting,40881
 40886,TOYSERKAN,wmo_not_reporting,40886
-40889,Siri Island,wmo_not_reporting,40889
-40890,Abu Musa,wmo_not_reporting,40890
 40895,NIKSHAHR,wmo_not_reporting,40895
 40897,KENARAK CHAHBAHAR,wmo_not_reporting,40897
 40904,Faizabad Arpt,wmo_not_reporting,40904
@@ -168,6 +146,8 @@
 410300,Makkah,wmo_not_reporting,41030
 410320,Arafat,wmo_not_reporting,41032
 411610,Al Khor Airport,wmo_not_reporting,41161
+412520,Ibri,wmo_not_reporting,41252
+412660,Ibra,wmo_not_reporting,41266
 41341,Abs Arpt,wmo_not_reporting,41341
 41391,Hajjah,wmo_not_reporting,41391
 41434,Dhamar,wmo_not_reporting,41434
@@ -175,10 +155,8 @@
 415100,Kalam,wmo_not_reporting,41510
 415200,Astore,wmo_not_reporting,41520
 415300,Peshawar,wmo_not_reporting,41530
-415320,Muzaffar Abad,wmo_not_reporting,41532
 415640,Kohat,wmo_not_reporting,41564
 415770,Islamabad City,wmo_not_reporting,41577
-416360,Jhang,wmo_not_reporting,41636
 416720,Rafiqui,wmo_not_reporting,41672
 41716,Rahim Yar Khan/Zayed Arpt,wmo_not_reporting,41716
 88107,ARDEBIL FOROUDGAH,wmo_not_reporting,88107
@@ -332,7 +310,6 @@ OIBH,Bastak Arpt,icao_without_wmo,OIBH
 OIBJ,Jam,icao_without_wmo,OIBJ
 OIBK,Kish Island Arpt,icao_without_wmo,OIBK
 OIBP,Persian Gulf Airport,icao_without_wmo,OIBP
-OIBQ,Kharg,wmo_not_reporting,40845
 OIBS,Sirri Isl Arpt,icao_without_wmo,OIBS
 OIBV,Lavan Island,icao_without_wmo,OIBV
 OICG,Ghasre-Shirin,icao_without_wmo,OICG
@@ -362,7 +339,6 @@ OITL,Ardabil Intl,icao_without_wmo,OITL
 OITP,Parsabad Moghan Arpt,icao_without_wmo,OITP
 OITU,Maku,icao_without_wmo,OITU
 OIZC,Chah-Bahar Arpt,icao_without_wmo,OIZC
-OIZI,Iran Shahr,wmo_not_reporting,40879
 OJHR,H4,wmo_not_reporting,40250
 OKAJ,Ahmed Al Jaber Ab,icao_without_wmo,OKAJ
 OKAS,Ali Al Salem Ab,icao_without_wmo,OKAS
@@ -389,16 +365,12 @@ OPMR,Masroor,wmo_not_reporting,41781
 OPPS,Peshawar/Khan Intl,icao_without_wmo,OPPS
 OPRS,Risalpur,wmo_not_reporting,41533
 OPSK,Sukkur Arpt,icao_without_wmo,OPSK
-OPXB,Gupis,wmo_not_reporting,41504
 OPXH,Layyah,icao_without_wmo,OPXH
-OPXQ,Larkana,wmo_not_reporting,41748
 OPXR,M O Mithi,icao_without_wmo,OPXR
-OPXS,Malam Jabba,wmo_not_reporting,41525
 OPXY,Sukrand Agromet Observatory,wmo_not_reporting,41745
 ORAA,Al Asad Arpt,icao_without_wmo,ORAA
 ORBB,Baghdad,icao_without_wmo,ORBB
 ORBD,Balad,icao_without_wmo,ORBD
-ORBM,Mosul,wmo_not_reporting,40608
 ORBR,Bashur,icao_without_wmo,ORBR
 ORBS,Saddam,icao_without_wmo,ORBS
 ORER,Erbil Intl,icao_without_wmo,ORER
@@ -407,10 +379,9 @@ ORQW,Qayyarah West,icao_without_wmo,ORQW
 ORSH,Tikrit/Al Sahra,icao_without_wmo,ORSH
 ORSJ,Talabani Intl,icao_without_wmo,ORSJ
 ORSU,Sulaymaniyah Intl,icao_without_wmo,ORSU
-ORTF,Tel Afer,wmo_not_reporting,40603
 ORTL,Tallil/Ali,icao_without_wmo,ORTL
-ORUB,Kut,wmo_not_reporting,40664
 OSKL,Kamishly,wmo_not_reporting,40001
+OSLK,Bassel Al Assad Intl,wmo_not_reporting,40025
 OSPR,Palmyra,icao_without_wmo,OSPR
 OTBH,Al Udeid Ab,icao_without_wmo,OTBH
 OTHH,Doha / Hamad Intl,icao_without_wmo,OTHH
