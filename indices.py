@@ -289,10 +289,75 @@ def parse_gefs(text, col):
             tt = dt.date.fromisoformat(p[head['time']].strip()[:10])
             vt = dt.date.fromisoformat(p[head['valid_time']].strip()[:10]) if 'valid_time' in head else tt + dt.timedelta(days=lead)
         except (ValueError, IndexError, KeyError): continue                 # سطر ناقص/عنوان
-        if not math.isfinite(val) or abs(val) > 50: continue
-        rows.append((lead, mem, vt, vt - dt.timedelta(days=lead), val))
+        if not math.isfinite(val) or abs(val) > 50 or tt != vt - dt.timedelta(days=lead): continue
+        rows.append((lead, mem, vt, tt, val))
     if head is None: raise ValueError('ستون‌های lead/member/time/%s در فایل پیدا نشد' % col)
     return rows
+
+def parse_cdas_reference(text, key):
+    """CPC's own normalized daily CDAS index, date keyed, never merged with lead-0."""
+    import csv, io
+    out, seen, duplicates = {}, set(), set()
+    for r in csv.DictReader(io.StringIO(text)):
+        try:
+            day=dt.date(int(r['year']),int(r['month']),int(r['day']))
+            v=float(r[key+'_index_cdas'])
+        except (ValueError, TypeError, KeyError):
+            continue
+        if day in seen: duplicates.add(day)
+        seen.add(day)
+        if math.isfinite(v) and abs(v)<=50: out[day]=v
+    for day in duplicates: out.pop(day,None)
+    return out
+
+def gefs_verification(rows, cdas=None, reference_url=None):
+    """Paired lead-by-lead verification against CPC CDAS or explicitly labeled lead-0 fallback.
+    Only complete and unique 31-member groups. No mixing of reference definitions.
+    """
+    members = set(range(31))
+    groups, bad = {}, set()
+    for lead, member, valid, init, value in rows:
+        if not (0 <= lead <= 15) or not math.isfinite(value):
+            continue
+        key = (init, lead)
+        if valid != init + dt.timedelta(days=lead) or member not in members:
+            bad.add(key); continue
+        g = groups.setdefault(key, {})
+        if member in g:
+            bad.add(key); continue
+        g[member] = float(value)
+    good = {k: np.array([g[m] for m in range(31)], dtype=float)
+            for k,g in groups.items() if k not in bad and set(g) == members}
+    lead0 = {d: float(g.mean()) for (d,l),g in good.items() if l == 0}
+    overlap = {d: float(v) for d,v in (cdas or {}).items() if d in lead0 and math.isfinite(v)}
+    use_cdas = len(overlap) >= 30
+    obs = overlap if use_cdas else lead0
+    metrics = []
+    def rnd(x): return round(float(x),5) if math.isfinite(float(x)) else None
+    def mse(a): return float(np.mean(a*a))
+    for lead in range(1,16):
+        pairs = [(d, g, obs[d+dt.timedelta(days=lead)], obs[d])
+                 for (d,l),g in sorted(good.items()) if l==lead and d in obs and d+dt.timedelta(days=lead) in obs]
+        if not pairs:
+            continue
+        F = np.stack([x[1] for x in pairs]); O = np.array([x[2] for x in pairs]); P = np.array([x[3] for x in pairs])
+        A = F.mean(axis=1); E = A-O; PE=P-O
+        den=mse(PE)
+        corr=np.corrcoef(A,O)[0,1] if len(A)>1 and np.std(A)>0 and np.std(O)>0 else np.nan
+        low,high=np.quantile(F,[.1,.9],axis=1)
+        positive=F>=.5; negative=F<=-.5; neutral=~(positive|negative)
+        Opos=O>=.5; Oneg=O<=-.5; Oneu=~(Opos|Oneg)
+        brier={name:rnd(mse(mask.mean(axis=1)-target.astype(float))) for name,mask,target in [('positive',positive,Opos),('neutral',neutral,Oneu),('negative',negative,Oneg)]}
+        metrics.append(dict(lead=lead,n=len(pairs),first=pairs[0][0].isoformat(),last=pairs[-1][0].isoformat(),
+            mae=rnd(np.mean(np.abs(E))),rmse=rnd(math.sqrt(mse(E))),bias=rnd(np.mean(E)),r=rnd(corr),
+            persistence_rmse=rnd(math.sqrt(den)),mse_skill=rnd(1-mse(E)/den) if den>0 else None,
+            interval80_coverage=rnd(np.mean((O>=low)&(O<=high))),mean_member_spread=rnd(np.std(F,axis=1,ddof=1).mean()),brier=brier))
+    return dict(schema=1,source='NOAA CPC GEFS',reference='NOAA CPC CDAS daily index; reanalysis reference, not direct station observations' if use_cdas else 'same-source lead-0 ensemble analysis; not independent observations',
+        reference_mode='cdas' if use_cdas else 'lead0', reference_url=reference_url if use_cdas else None,
+        method='paired ensemble mean vs matched reference, persistence uses the same reference at initialization',
+        members=31,phase_threshold=.5,groups_total=len(groups),groups_complete=len(good),duplicate_or_invalid_groups=len(bad),
+        valid_window=[min(obs).isoformat(),max(obs).isoformat()] if obs else [],metrics=metrics)
+
 
 def gefs_struct(rows, today=None):
     """خروجی: obs (تحلیل: میانگین اعضا در lead=0 به‌تفکیک روز)، init (آخرین ران با طول کامل)، fc (اعضا × lead) و آمار ساختار."""
@@ -554,7 +619,15 @@ def run_gefs(a, now, requests):
         try:
             text = mock_gefs_csv(key) if a.mock else fetch(CPC_LIVE + fname)
             src = 'mock' if a.mock else 'NOAA CPC · GEFS'
-            G = gefs_struct(parse_gefs(text, col))
+            rows = parse_gefs(text, col)
+            G = gefs_struct(rows)
+            verification = None
+            if not a.mock:
+                name=fname.replace('.gefs.','.cdas.').replace('120days','19790101_current' if key=='aao' else '19500101_current')
+                reference_url=CPC_LIVE+name
+                try: cdas=parse_cdas_reference(fetch(reference_url),key)
+                except Exception as exc: log(f'  ؟ {iid}: CDAS unavailable ({exc}); explicitly labeled lead-0 reference'); cdas=None
+                verification=gefs_verification(rows,cdas,reference_url)
         except Exception as e: log(f'✗ {iid}: {e}'); fail += 1; continue
         log(f'  {iid}: lead {G["leads"][0]}..{G["leads"][1]}، اعضا {G["members"]}، آخرین تحلیل {G["obs_end"]}، ران {G["init"]}، سن {G["age"]} روز')
         if G['age'] > GEFS_STALE_FAIL: log(f'✗ {iid}: داده {G["age"]} روز کهنه است (منبع CPC به‌روز نشده)؛ آپلود نشد'); fail += 1; continue
@@ -564,7 +637,9 @@ def run_gefs(a, now, requests):
         meta = dict(fa=fa_, en=f'{en} · GEFS ensemble forecast', grp=GEFS_GRP, src=src, last=f'{ref:%Y-%m-%d}', upd=now, unit='', kind='plume', mdl='gfs',
                     note=f'GEFS {lev}، {G["members"]} عضو')
         meta.update(gefs_summary(G))
-        ser = ser_bytes(ser_gefs(G, hist=(hist_get(a.host, iid, requests) if a.host else None))); first = True; series_ok = True
+        series=ser_gefs(G, hist=(hist_get(a.host, iid, requests) if a.host else None))
+        if verification and verification['metrics']: series['verification']=verification
+        ser = ser_bytes(series); first = True; series_ok = True
         if a.out: os.makedirs(a.out, exist_ok=True); open(os.path.join(a.out, f'{iid}.json'), 'wb').write(ser)
         for per, days in GEFS_PERIODS.items():
             pfa = f'{fa(days)} روز اخیر + پیش‌بینی'
