@@ -123,11 +123,24 @@ class WorldReadiness(unittest.TestCase):
                 self.assertIsNone(w.findings(catalog('jmag',live),now,{'models':['jmag']})['models']['jmag']['candidate'])
 
     def test_ecmwf_exact_native_index_entry(self):
-        a={'date':'20261208','time':'0600','param':'tp','step':'360','_offset':0,'_length':1234}
+        a={'domain':'g','class':'ai','type':'fc','stream':'oper','levtype':'sfc',
+           'model':'aifs-single','date':'20261208','time':'0600','param':'tp',
+           'step':'360','_offset':0,'_length':1234}
         self.assertTrue(w.aifs_record(json.dumps(a).encode(),R,360))
         self.assertFalse(w.aifs_record(json.dumps(dict(a,param='cp')).encode(),R,360))
         self.assertFalse(w.aifs_record(json.dumps(dict(a,time='1200')).encode(),R,360))
         self.assertFalse(w.aifs_record((json.dumps(a)+'\n'+json.dumps(a)).encode(),R,360))
+    def test_ecmwf_aifs_identity_wrong_product_not_ready(self):
+        row={'domain': 'g', 'date': '20261209', 'time': '1200', 'expver': '0001', 'class': 'ai', 'type': 'fc', 'stream': 'oper', 'levtype': 'sfc', 'step': '6', 'param': 'tp', 'model': 'aifs-single', '_offset': 12955072, '_length': 303058}
+        target=w.parse('2026120912')
+        self.assertTrue(w.aifs_record(json.dumps(row).encode(),target,6))
+        for key,value in (('levtype','pl'),('model','ifs'),('stream','wave'),
+                          ('type','an'),('domain','e'),('class','od')):
+            with self.subTest(key=key):
+                record=json.dumps(dict(row,**{key:value})).encode()
+                self.assertFalse(w.aifs_record(record,target,6))
+                self.assertTrue(w.aifs_record(record+b'\n'+json.dumps(row).encode(),target,6))
+
     def test_noaa_exact_operational_interval(self):
         a=b'101:111:d=2026120806:APCP:surface:378-384 hour acc fcst:'
         self.assertTrue(w.aigfs_record(a,R,384))

@@ -125,10 +125,18 @@ def aifs_url(t: datetime,h: int) -> str:
     return f'{EC}/{t:%Y%m%d}/{t:%H}z/aifs-single/0p25/oper/{t:%Y%m%d%H}0000-{h}h-oper-fc.index'
 
 def aifs_record(raw: bytes,t: datetime,h: int) -> bool:
+    """Qualify one native AIFS Single surface forecast record, not merely a matching name."""
     rows=[decode(line) for line in raw.splitlines() if line.strip()]
-    return sum(isinstance(x,dict) and x.get('param')=='tp' and str(x.get('date'))==t.strftime('%Y%m%d') and str(x.get('time','')).zfill(4)==t.strftime('%H00')
-               and str(x.get('step'))==str(h) and type(x.get('_offset')) is int and x['_offset']>=0
-               and type(x.get('_length')) is int and x['_length']>16 for x in rows)==1
+    required={'domain':'g','class':'ai','type':'fc','stream':'oper',
+              'levtype':'sfc','model':'aifs-single','param':'tp'}
+    valid=[row for row in rows if isinstance(row,dict)
+           and all(row.get(key)==value for key,value in required.items())
+           and str(row.get('date'))==t.strftime('%Y%m%d')
+           and str(row.get('time','')).zfill(4)==t.strftime('%H00')
+           and str(row.get('step'))==str(h)
+           and type(row.get('_offset')) is int and row['_offset']>=0
+           and type(row.get('_length')) is int and row['_length']>16]
+    return len(valid)==1
 
 def aigfs_url(t: datetime,h: int) -> str:
     return f'{US}/aigfs.{t:%Y%m%d}/{t:%H}/model/atmos/grib2/aigfs.t{t:%H}z.sfc.f{h:03d}.grib2.idx'
