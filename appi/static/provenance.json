@@ -1,0 +1,12 @@
+{
+  "terrain": {
+    "source": "MetStat existing calibrated DEM raster; per-sector p90 down/up relative heights 20\u201325 km geodesic, 17/21 valid minimum",
+    "source_dem_sha256": "8ba8bd4e254db887992b1885ca343c3dfc419dd2476365b01460efa0fcc5b94d",
+    "sha256": "801bced45637b61b3cc3378dcc86ffadb1bf9d25918936f6387a2b95af959362"
+  },
+  "population": {
+    "source": "https://hub.worldpop.org/geodata/summary?id=77712",
+    "note": "counts in each 0.1-degree cell; not emissions or actual exposure",
+    "sha256": "a203d677c502dedd23cfe5a9baa4596ab123da19d4f5a4c5fe51dedb13aa515d"
+  }
+}

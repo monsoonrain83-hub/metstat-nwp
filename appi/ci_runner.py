@@ -1,0 +1,87 @@
+"""Proposed existing-workflow APPI job, default disabled. Not executed against live host.
+Use explicit deployment gate and existing host credentials only after user approval."""
+import os,sys,json,subprocess,argparse
+from pathlib import Path
+from ci_plan import select
+from urllib.parse import urlparse
+def checked_host(host):
+ u=urlparse(host)
+ if u.scheme!='https' or u.hostname!='wtafkik.ir' or u.port is not None or u.username or u.password or u.query or u.fragment or u.path.rstrip('/')!='/online':
+  raise ValueError('unexpected APPI host')
+ return host.rstrip('/')
+def combine_catalog(base,sidecar):
+ # Preserve the ordinary site catalog; only admit independent APPI rows.
+ if not isinstance(base,dict) or not isinstance(base.get('items'),list):raise ValueError('NWP catalog shape')
+ if not isinstance(sidecar,dict) or set(sidecar)!={'schema','items'} or sidecar['schema']!=1 or not isinstance(sidecar['items'],list) or len(sidecar['items'])>240:raise ValueError('APPI sidecar shape')
+ from catalog_bridge import validated_entry
+ seen=set();extra=[]
+ for row in sidecar['items']:
+  m,p,r,run,v,lead=validated_entry(row['appi'])
+  f=f"data/appi/{m}/{run}/{r}/{p}_{v}."+("webp" if r=="me" else "png")
+  if (row.get('m'),row.get('p'),row.get('r'),row.get('run'),row.get('v'),row.get('s'),row.get('f'))!=(m,p,r,run,v,lead,f) or f in seen:raise ValueError('APPI sidecar row identity')
+  seen.add(f);extra.append(row)
+ return {**base,'items':base['items']+extra}
+def read_catalog(host):
+ import requests
+ headers={'Cache-Control':'no-cache','Accept':'application/json'}
+ r=requests.get(host+'/model_catalog.php',timeout=(10,25),allow_redirects=False,headers=headers)
+ r.raise_for_status()
+ if r.status_code!=200 or len(r.content)>=30_000_000:raise ValueError('NWP catalog response')
+ base=r.json()
+ a=requests.get(host+'/appi_catalog_only.php',timeout=(10,25),allow_redirects=False,headers=headers)
+ # Exact empty JSON from the installed endpoint is distinct from a missing route.
+ if a.status_code==404 and a.headers.get('Content-Type','').startswith('application/json') and a.json()=={'error':'APPI catalog unavailable'}:return base
+ a.raise_for_status()
+ if a.status_code!=200 or len(a.content)>2_000_000:raise ValueError('APPI sidecar response')
+ return combine_catalog(base,a.json())
+def check_public_samples(host,cat):
+ import requests,hashlib,io
+ from PIL import Image
+ target=select(cat)
+ if target['status']!='already_complete':raise RuntimeError('incomplete catalog')
+ samples=[]
+ for m in ('ecmwf','ecmwf9'):
+  for r in ('iran','me','eu'):
+   a=sorted((x for x in cat['items'] if x.get('m')==m and x.get('r')==r and x.get('run')==target['run'] and x.get('p') in ('appiaq24','appiper72')),key=lambda x:x['s'])
+   if not a:raise RuntimeError('missing public APPI series')
+   samples.extend((a[0],a[-1]))
+ for item in samples:
+  import re
+  f=item['f'];v=item['appi']
+  if not re.fullmatch(r'data/appi/(ecmwf|ecmwf9)/20\d{8}/(iran|me|eu)/(appiaq24|appiper72)_20\d{8}\.(png|webp)',f):raise RuntimeError('raster path')
+  with requests.get(host+'/'+f,timeout=(10,25),allow_redirects=False,stream=True)as resp:
+   resp.raise_for_status()
+   b=resp.raw.read(v['file_bytes']+1)
+  if len(b)!=v['file_bytes'] or hashlib.sha256(b).hexdigest()!=v['file_sha256']:raise RuntimeError('public raster file identity')
+  with Image.open(io.BytesIO(b)) as im:
+   if im.size!=(v['display_image_width'],v['display_image_height']):raise RuntimeError('public raster geometry')
+   im.verify()
+ print('APPI 12 public sample files verified against exact source manifest and SHA')
+def main():
+ q=argparse.ArgumentParser();q.add_argument('--catalog',help='local manifest for dry-run planning');q.add_argument('--scratch',default='appi_scratch');q.add_argument('--out',default='appi_out');q.add_argument('--static',default='static');q.add_argument('--plan-only',action='store_true');q.add_argument('--publish',action='store_true');a=q.parse_args()
+ if a.publish and (os.getenv('METSTAT_APPI_ENABLED')!='1' or os.getenv('METSTAT_APPI_RELEASE_APPROVED')!='1'):raise ValueError('exact release gate not enabled')
+ if a.catalog and a.publish:raise ValueError('cannot publish from a local fixture catalog')
+ if a.catalog:cat=json.loads(Path(a.catalog).read_text());host=None
+ else:
+  if not a.publish:raise ValueError('explicit local catalog required for local plan')
+  host=checked_host(os.environ['MX_HOST']);cat=read_catalog(host)
+ p=select(cat);print(json.dumps(p),flush=True)
+ if p['status']=='already_complete' and a.publish and not a.plan_only:check_public_samples(host,cat);return
+ if p['status']!='build' or a.plan_only:return
+ if not a.publish:raise ValueError('use auto_appi.py directly to build a local scratch candidate')
+ key=os.environ.get('MX_KEY','')
+ if not key:raise ValueError('missing upload credential')
+ subprocess.run([sys.executable,str(Path(__file__).with_name('auto_appi.py')),'--ifs-cycle',p['ifs_cycle'],'--cams-cycle',p['cams_cycle'],'--scratch',a.scratch,'--out',a.out,'--static',a.static],check=True)
+ if select(read_catalog(host))!=p:raise RuntimeError('authoritative weather run changed or package already complete')
+ import requests
+ out=Path(a.out)/'appi_transfer.zip'
+ # Never retry an ambiguous write; verify actual current catalog once after attempt.
+ try:
+  with out.open('rb')as f:r=requests.post(host+'/appi_ingest.php',files={'bundle':('appi_transfer.zip',f,'application/zip')},headers={'X-Upload-Key':key},timeout=(15,180),allow_redirects=False)
+  if r.status_code!=200 or not r.json().get('ok'):raise RuntimeError('APPI host did not accept package')
+ except Exception:
+  if select(read_catalog(host))['status']!='already_complete':raise
+ result=read_catalog(host)
+ if select(result)['status']!='already_complete':raise RuntimeError('public catalog failed readback')
+ check_public_samples(host,result)
+if __name__=='__main__':main()

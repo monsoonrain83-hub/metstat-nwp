@@ -186,3 +186,28 @@ jobs:
             fi
             sleep 20
           done
+
+  # APPI publication approved 2026-12-23; set METSTAT_APPI_ENABLED=0 to stop only this job.
+  appi:
+    needs: [maintenance_gate]
+    if: ${{ always() && !cancelled() && (needs.maintenance_gate.result == 'success' || needs.maintenance_gate.result == 'skipped') && vars.METSTAT_APPI_ENABLED != '0' }}
+    name: ECMWF-only APPI (bounded)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      METSTAT_APPI_ENABLED: "1"
+      METSTAT_APPI_RELEASE_APPROVED: "1"
+      MX_HOST: ${{ secrets.MX_HOST }}
+      MX_KEY: ${{ secrets.MX_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install existing NWP dependencies
+        run: pip install -r requirements.txt
+      - name: Build and publish APPI only for exact current ready IFS run
+        run: python appi/ci_runner.py --scratch "$RUNNER_TEMP/appi/source" --out "$RUNNER_TEMP/appi/output" --static appi/static --publish
