@@ -159,17 +159,30 @@ jobs:
     timeout-minutes: 358
     permissions:
       actions: write
+      contents: read
     steps:
+      - uses: actions/checkout@v4
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          END=$((SECONDS+20400)); last=""
+          END=$((SECONDS+20400)); last=""; next_radar=0
           while [ $SECONDS -lt $END ]; do
             m=$(date -u +%M); k=$(date -u +%Y%m%d%H%M)
             if { [ "$m" = "22" ] || [ "$m" = "52" ]; } && [ "$k" != "$last" ]; then
               last=$k
               recent=$(gh run list --repo "$GITHUB_REPOSITORY" -w obs-ingest.yml -L 5 --json createdAt -q '[.[]|select((now - (.createdAt|fromdateiso8601)) < 2100)]|length' || echo 0)
               [ "$recent" = "0" ] && gh workflow run obs-ingest.yml --repo "$GITHUB_REPOSITORY" --ref main && echo "dispatched obs-ingest $k"
+            fi
+            if [ "$SECONDS" -ge "$next_radar" ]; then
+              next_radar=$((SECONDS+600))
+              if inventory=$(timeout 25s gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/rrqpe.yml/runs" -f per_page=30 --jq '.workflow_runs'); then
+                due=$(printf '%s' "$inventory" | python3 -c 'import sys,json; from datetime import datetime,timezone; from radar_guard import check_due; due,_=check_due(json.load(sys.stdin),datetime.now(timezone.utc)); print("yes" if due else "no")') || due=no
+                if [ "$due" = yes ]; then
+                  timeout 25s gh workflow run rrqpe.yml --repo "$GITHUB_REPOSITORY" --ref main || echo 'RRQPE backup dispatch failed; wait until next check'
+                fi
+              else
+                echo 'RRQPE backup skipped: run inventory unavailable'
+              fi
             fi
             sleep 20
           done

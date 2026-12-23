@@ -5,7 +5,7 @@ on:
     - cron: "*/10 * * * *"      # هر ۱۰ دقیقه (گیت‌هاب گاهی چند دقیقه دیرتر اجرا می‌کند)
 concurrency:
   group: rrqpe
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   rrqpe:
     runs-on: ubuntu-latest
