@@ -1,11 +1,14 @@
-"""Coverage gate for ICON, GFS, GFS25 and GEM model-wide 'complete' status across publisher shards."""
+"""Coverage gate for ICON, GFS, GFS25, GEM and ECMWF model-wide 'complete' status across publisher shards."""
 from datetime import datetime,timedelta
 import json
 from urllib.request import Request,urlopen
 
 HORIZONS={"00":180,"06":120,"12":180,"18":120}
 REGIONS=("iran","fars","me")
-MODEL_HORIZONS={"icon":HORIZONS,"gfs":{cycle:384 for cycle in HORIZONS},"gfs25":{cycle:384 for cycle in HORIZONS},"gem":{"00":240,"12":240}}
+IFS_HORIZONS={"00":360,"06":144,"12":360,"18":144}
+MODEL_HORIZONS={"icon":HORIZONS,"gfs":{cycle:384 for cycle in HORIZONS},"gfs25":{cycle:384 for cycle in HORIZONS},
+                "gem":{"00":240,"12":240},"ecmwf":IFS_HORIZONS,"ecmwf9":IFS_HORIZONS}
+PRIMARY_RAIN_MODELS={"icon","gem","ecmwf","ecmwf9"}
 GFS25_REGIONS=REGIONS+("eu",)
 GFS25_HEIGHT_LEADS=tuple(range(0,121,3))+tuple(range(126,385,6))
 PRIMARY_RAIN_START={"pacc":6,"p6":6,"p24":24}
@@ -29,8 +32,8 @@ def missing_pacc(catalog,run,model="icon"):
     return {r:[t for t in range(6,horizon+1,6) if (r,t) not in seen] for r in REGIONS}
 
 def missing_primary_rain(catalog: dict, run: str, model: str) -> dict[str, list[int]] | None:
-    """Require all three primary ICON or GEM rainfall types in the established regions."""
-    if model not in ("icon", "gem"):
+    """Require all three primary rainfall types in the established regions."""
+    if model not in PRIMARY_RAIN_MODELS:
         raise ValueError("moving rain coverage is not configured for this model")
     if (catalog.get("models") or {}).get(model,{}).get("run") != run:
         return None
@@ -81,7 +84,7 @@ def inspect_pacc_completion(host,model,run,regions,get=urlopen):
         if len(body)>MAX_MANIFEST:
             return False,"catalog response too large"
         catalog=json.loads(body)
-        if model in ("icon", "gem"):
+        if model in PRIMARY_RAIN_MODELS:
             gaps=missing_primary_rain(catalog,run,model)
         elif model=="gfs25":
             gaps=missing_gfs25_height(catalog,run)
