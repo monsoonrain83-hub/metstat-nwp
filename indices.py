@@ -89,6 +89,36 @@ GEFS_GRP = 'پیش‌بینی روزانه (GEFS)'
 GEFS_PERIODS = {'d90': 90, 'd30': 30, 'd60': 60, 'd120': 120}          # پیش‌فرض = d90 (۳ ماه اخیر + پیش‌بینی)
 GEFS_PHASE_W = 0.5                                           # آستانهٔ فاز (هم‌خوان با سایت)
 GEFS_STALE_WARN, GEFS_STALE_FAIL = 7, 14                     # روز
+# Contract of CPC's four daily index feeds, not the native GEFS model horizon.
+CPC_GEFS_INDEX_MEMBERS = frozenset(range(31))
+CPC_GEFS_INDEX_LEADS = frozenset(range(16))
+
+
+def require_cpc_gefs_run(rows, today=None):
+    """Fail closed if the newest CPC run cannot supply a complete chart."""
+    today = today or dt.datetime.now(dt.timezone.utc).date()
+    if not rows:
+        raise ValueError('Empty CPC GEFS feed')
+    newest = max(r[3] for r in rows)
+    if newest > today:
+        raise ValueError(f'CPC GEFS run {newest} is in the future')
+    cells = {}
+    for lead, member, valid, init, val in rows:
+        if init != newest:
+            continue
+        cell = (lead, member)
+        if cell in cells and cells[cell] != val:
+            raise ValueError(f'CPC GEFS run {newest}: conflicting duplicate lead/member {cell}')
+        cells[cell] = val
+    # Permit a future horizon extension only if every intermediate day is full.
+    leads = CPC_GEFS_INDEX_LEADS | {lead for lead, _ in cells}
+    if min(leads) < 0 or max(leads) > 31:
+        raise ValueError(f'CPC GEFS run {newest}: implausible lead range')
+    expected = {(lead, member) for lead in range(max(leads) + 1) for member in CPC_GEFS_INDEX_MEMBERS}
+    missing, extra = expected - cells.keys(), cells.keys() - expected
+    if missing or extra:
+        raise ValueError(f'CPC GEFS run {newest} incomplete ({len(missing)} missing, {len(extra)} unexpected cells); keep existing site series')
+    return newest
 
 # ───────────── ابزار فارسی ─────────────
 FA_DIG = str.maketrans('0123456789', '۰۱۲۳۴۵۶۷۸۹')
@@ -274,8 +304,8 @@ def render(iid, t, v, per, meta):
 # ───────────── GEFS: خواندن CSV و ساخت خلاصه ─────────────
 def parse_gefs(text, col):
     """CSV سازمان CPC با ستون‌های lead,member,time,<col>,valid_time → فهرست (lead, member, valid, init, value).
-    تاریخ اعتبار از ستون valid_time گرفته می‌شود و init = valid − lead (ساختار فایل با داده‌ی واقعی بررسی و در لاگ چاپ می‌شود)."""
-    head = None; rows = []
+    مبدأ از time خوانده و هماهنگی آن با valid_time و lead بررسی می‌شود."""
+    head = None; rows = []; newest_reported = None; invalid_recent = set()
     for ln in text.splitlines():
         ln = ln.strip()
         if not ln or ln.startswith('---'): continue
@@ -285,16 +315,29 @@ def parse_gefs(text, col):
             if 'member' in low and 'lead' in low and col in low: head = {k: i for i, k in enumerate(low)}
             continue
         try:
-            lead = int(float(p[head['lead']])); mem = int(float(p[head['member']])); val = float(p[head[col]])
             tt = dt.date.fromisoformat(p[head['time']].strip()[:10])
+        except (ValueError, IndexError, KeyError):
+            continue
+        newest_reported = max(tt, newest_reported) if newest_reported else tt
+        try:
+            lead_no = float(p[head['lead']]); member_no = float(p[head['member']])
+            if not lead_no.is_integer() or not member_no.is_integer():
+                raise ValueError("fractional lead or member")
+            lead, mem = int(lead_no), int(member_no)
+            val = float(p[head[col]])
             vt = dt.date.fromisoformat(p[head['valid_time']].strip()[:10]) if 'valid_time' in head else tt + dt.timedelta(days=lead)
-        except (ValueError, IndexError, KeyError): continue                 # سطر ناقص/عنوان
-        if not math.isfinite(val) or abs(val) > 50: continue
-        rows.append((lead, mem, vt, vt - dt.timedelta(days=lead), val))
+            if vt != tt + dt.timedelta(days=lead) or not math.isfinite(val) or abs(val) > 50:
+                raise ValueError("GEFS row has invalid date or value")
+        except (ValueError, IndexError, KeyError, OverflowError):
+            invalid_recent.add(tt)
+            continue
+        rows.append((lead, mem, vt, tt, val))
+    if newest_reported in invalid_recent:
+        raise ValueError(f'CPC GEFS run {newest_reported}: invalid cells or validity dates; previous series not changed')
     if head is None: raise ValueError('ستون‌های lead/member/time/%s در فایل پیدا نشد' % col)
     return rows
 
-def gefs_struct(rows, today=None):
+def gefs_struct(rows, today=None, *, validated_init=None):
     """خروجی: obs (تحلیل: میانگین اعضا در lead=0 به‌تفکیک روز)، init (آخرین ران با طول کامل)، fc (اعضا × lead) و آمار ساختار."""
     if not rows: raise ValueError('فایل خالی است')
     today = today or dt.datetime.now(dt.timezone.utc).date()
@@ -307,7 +350,7 @@ def gefs_struct(rows, today=None):
     G = dict(obs_t=obs_t, obs_v=obs_v, obs_end=obs_t[-1], init=None, lead=None, fc=None, members=0, leads=(leads[0], maxlead))
     if maxlead >= 1:
         inits = [r[3] for r in rows if r[0] == maxlead]
-        init = max(inits)
+        init = validated_init if validated_init is not None else max(inits)
         sel = [r for r in rows if r[3] == init]
         mems = sorted({r[1] for r in sel}); ls = sorted({r[0] for r in sel})
         F = np.full((len(mems), len(ls)), np.nan)
@@ -554,7 +597,9 @@ def run_gefs(a, now, requests):
         try:
             text = mock_gefs_csv(key) if a.mock else fetch(CPC_LIVE + fname)
             src = 'mock' if a.mock else 'NOAA CPC · GEFS'
-            G = gefs_struct(parse_gefs(text, col))
+            rows = parse_gefs(text, col)
+            validated_init = None if a.mock else require_cpc_gefs_run(rows)
+            G = gefs_struct(rows, validated_init=validated_init)
         except Exception as e: log(f'✗ {iid}: {e}'); fail += 1; continue
         log(f'  {iid}: lead {G["leads"][0]}..{G["leads"][1]}، اعضا {G["members"]}، آخرین تحلیل {G["obs_end"]}، ران {G["init"]}، سن {G["age"]} روز')
         if G['age'] > GEFS_STALE_FAIL: log(f'✗ {iid}: داده {G["age"]} روز کهنه است (منبع CPC به‌روز نشده)؛ آپلود نشد'); fail += 1; continue
