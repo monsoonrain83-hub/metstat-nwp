@@ -37,7 +37,7 @@ def parse_utc(value):
     return timestamp.astimezone(timezone.utc)
 
 
-def verify_manifest_field(model, param, field, man, folder):
+def verify_manifest_field(model, param, field, man, folder, *, packed=False):
     """Require real same-cycle, global, physically classified WebP bytes."""
     if not isinstance(field, dict):
         raise ValueError('invalid field manifest')
@@ -59,10 +59,10 @@ def verify_manifest_field(model, param, field, man, folder):
         raise ValueError('field unit mismatch')
     # No directory traversals, absolute paths or arbitrary local file reads.
     expected_name = f'{model}_{param}_{valid:%Y%m%d%H}.webp'
-    if field.get('file') != expected_name:
+    if field.get('file') != (f'{model}/{param}.webp' if packed else expected_name):
         raise ValueError('unexpected raster filename: ' + str(field.get('file')))
-    frame = folder / expected_name
-    if not frame.is_file() or frame.stat().st_size < 100:
+    frame = folder / (f'{param}.webp' if packed else expected_name)
+    if folder.is_symlink() or frame.is_symlink() or not frame.is_file() or not 100 <= frame.stat().st_size <= 8_000_000:
         raise ValueError('missing real raster: ' + str(frame))
     w, h = field.get('width'), field.get('height')
     if type(w) is not int or type(h) is not int or w < 720 or h < 360:
@@ -97,7 +97,7 @@ def verify_manifest_field(model, param, field, man, folder):
         raise ValueError('source raster checksum mismatch')
     return data, checksum
 
-def package(src:Path,dest:Path):
+def package(src:Path,dest:Path, *, require_all=True):
     models={}
     for folder in sorted(src.glob('world-*')):
         mp=folder/'manifest.json'
@@ -106,6 +106,8 @@ def package(src:Path,dest:Path):
         model=man.get('model')
         if model not in ('gfs','ecmwf','gem','icon','ukmo') or not man.get('full_globe') or man.get('mock'):
             raise ValueError('untrusted or non-world manifest: '+str(mp))
+        if model in models:
+            raise ValueError('duplicate artifact for '+model)
         if man.get('bbox_wgs84')!=[-180.0,-90.0,180.0,90.0] or man.get('projection')!='EPSG:4326 equirectangular':
             raise ValueError('incorrect global georeferencing')
         if man.get('schema') != 2:
@@ -121,14 +123,15 @@ def package(src:Path,dest:Path):
         meta={**man,'fields':fields,'source_license':MODEL_LICENSE[model]}
         (md/'manifest.json').write_text(json.dumps(meta,ensure_ascii=False,indent=2),encoding='utf8')
         models[model]=meta
-    if set(models)!=set(('gfs','ecmwf','gem','icon','ukmo')):
+    if not models or (require_all and set(models)!=set(('gfs','ecmwf','gem','icon','ukmo'))):
         raise RuntimeError('missing mandatory model from verified artifacts: '+repr(set(models)))
     catalog={'schema':1,'source':'real model fields through Open-Meteo data_spatial / respective NWP center',
              'license':'Mixed model-specific licences; UKMO forecasts CC BY-SA 4.0; see models.source_license','world_bounds':[-180,-90,180,90],
-             'image_base':'world/','models':models,'complete':True,'mock':False}
+             'image_base':'world/','models':models,'complete':set(models)=={'gfs','ecmwf','gem','icon','ukmo'},'mock':False}
     dest.mkdir(parents=True,exist_ok=True)
     (dest/'catalog.json').write_text(json.dumps(catalog,ensure_ascii=False,indent=2),encoding='utf8')
-    print('WORLD_CATALOG_PUBLISHED',json.dumps({m:list(x['fields']) for m,x in models.items()}),flush=True)
+    if require_all:
+        print('WORLD_CATALOG_PUBLISHED',json.dumps({m:list(x['fields']) for m,x in models.items()}),flush=True)
     return catalog
 
 if __name__=='__main__':package(Path(sys.argv[1]),Path(sys.argv[2]))
