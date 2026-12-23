@@ -1,20 +1,33 @@
 """Browser regression checks for the public forecast viewer, without model data."""
 import json
+import os
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6VAAAAABJRU5ErkJggg=='
-NAMES = ['g_' + str(i) * 32 for i in range(1, 4)]
 KINDS = ['c','mean','skill'] + [f'm{i}' for i in range(1,11)]
-ROWS = [dict(label=f'Month {i}', t=1000+i, validUntil='2099-01-01T00:00:00Z', maps={k:NAMES[i] for k in KINDS}) for i in range(2)]
-CATALOG = dict(version=1, issued='2026-11-19T00:00:00Z', run=[2026,11], products={lang:{par:ROWS for par in ('prcp','tmean')} for lang in ('fa','en')})
+PRODUCTS, IMAGES = {}, {}
+for lang in ('fa','en'):
+    PRODUCTS[lang] = {}
+    for par in ('prcp','tmean'):
+        rows = PRODUCTS[lang][par] = []
+        for i in range(5):
+            row = dict(label=f'Month {i}', t=1000+i,
+                       validUntil=f'2099-{i+1:02d}-01T00:00:00Z', maps={})
+            for kind in KINDS:
+                name = f'g_{len(IMAGES)+1:032x}'
+                IMAGES[name] = dict(lang=lang, par=par, t=row['t'], kind=kind)
+                row['maps'][kind] = name
+            rows.append(row)
+CATALOG = dict(version=1, image_contract=1, issued='2026-11-19T00:00:00Z',
+               built='2026-11-19T03:00:00Z', run=[2026,11], products=PRODUCTS)
 
 with sync_playwright() as pw:
-    browser = pw.chromium.launch()
+    browser = pw.chromium.launch(executable_path=os.getenv('CHROME_BIN') or None)
     page = browser.new_page()
     requests = []
-    fail = {'catalog': False, 'image': False}
+    fail = {'catalog': False, 'image': False, 'mismatch': False}
     def serve(route):
         url = route.request.url
         requests.append(url)
@@ -23,7 +36,9 @@ with sync_playwright() as pw:
         elif url.endswith('gallery_latest.json'):
             route.fulfill(status=503 if fail['catalog'] else 200, json=CATALOG)
         elif '/g_' in url:
-            route.fulfill(status=503 if fail['image'] else 200, json={'png':PNG})
+            data = {'png':PNG, **IMAGES[Path(url).stem]}
+            if fail['mismatch']: data['kind']='m10'
+            route.fulfill(status=503 if fail['image'] else 200, json=data)
         else:
             raise AssertionError('Unexpected request '+url)
     page.route('http://gallery.test/**', serve)
@@ -53,9 +68,25 @@ with sync_playwright() as pw:
     fail['image'] = False
     page.get_by_role('button',name='Retry',exact=True).click()
     page.wait_for_function("!document.querySelector('img').hidden")
-    for row in ROWS: row['validUntil']='2000-01-01T00:00:00Z'
+    fail['mismatch'] = True
     page.evaluate("sfOpenPublished(document.getElementById('host'))")
-    assert 'expired' in page.locator('[role=status]').inner_text()
+    assert not page.locator('img').is_visible()
+    page.wait_for_function("document.querySelector('[role=status]').textContent.includes('download failed')", timeout=5000)
+    fail['mismatch'] = False
+    current = PRODUCTS['en']['prcp'][0]['maps']
+    original = current['mean']
+    current['mean'] = current['c']
+    before = len(requests)
+    page.evaluate("sfOpenPublished(document.getElementById('host'))")
+    assert not page.locator('img').is_visible()
+    page.wait_for_function("document.querySelector('[role=status]').textContent.includes('currently unavailable')", timeout=5000)
+    assert not any('/g_' in u for u in requests[before:])
+    current['mean'] = original
+    for groups in PRODUCTS.values():
+        for rows in groups.values():
+            for i,row in enumerate(rows): row['validUntil']=f'2000-{i+1:02d}-01T00:00:00Z'
+    page.evaluate("sfOpenPublished(document.getElementById('host'))")
+    page.wait_for_function("document.querySelector('[role=status]').textContent.includes('expired')", timeout=5000)
     assert not page.locator('img').is_visible()
     browser.close()
-print('PASS initial rendering, month/parameter selection, saved month, advanced entry, catalog failure, image retry, expiry')
+print('PASS initial rendering, month/parameter selection, saved month, advanced entry, catalog failure, image retry, wrong-map metadata, duplicate catalog and expiry')
