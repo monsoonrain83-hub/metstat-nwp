@@ -20,6 +20,26 @@ class GlobalNWPTests(unittest.TestCase):
             for p,v in [('z500',5400.0),('mslp',101300.0)]:
                 z=Path(td)/(p+'.webp')
                 self.assertTrue(g.render(np.full((61,120),v,np.float32),p,z)['finite_fraction']>0.9)
+    def test_corrupt_cell_is_not_hidden_by_valid_median(self):
+        for param, normal, corrupt in (
+            ('t2m', 280., 900.), ('z500', 5400., 90000.),
+            ('mslp', 101300., 200000.),
+        ):
+            with self.subTest(param=param):
+                arr = np.full((10, 10), normal, np.float32)
+                arr[0, 0] = corrupt
+                with self.assertRaisesRegex(ValueError, 'unphysical grid cell'):
+                    g.to_units(param, arr)
+
+    def test_infinite_values_are_missing_not_extrema(self):
+        with tempfile.TemporaryDirectory() as td:
+            arr = np.full((10, 10), 280., np.float32)
+            arr[0, 0], arr[0, 1] = np.inf, -np.inf
+            stats = g.render(arr, 't2m', Path(td)/'field.webp')
+            self.assertEqual(stats['finite_fraction'], .98)
+            self.assertAlmostEqual(stats['min'], 6.85, places=2)
+            self.assertAlmostEqual(stats['max'], 6.85, places=2)
+
     def test_native_field_survives_missing_or_failed_coarse_source(self):
         class Fake:
             def __init__(self, dom, exists, error=False):

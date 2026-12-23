@@ -38,6 +38,8 @@ PALETTE = [
 ]
 def to_units(param, field):
     a = np.asarray(field, np.float32)
+    # Infinity is missing data, not a valid extreme or a manifest statistic.
+    a = np.where(np.isfinite(a), a, np.nan)
     good = a[np.isfinite(a)]
     if good.size == 0: raise ValueError(param + ': all missing')
     med = float(np.median(good))
@@ -50,6 +52,14 @@ def to_units(param, field):
     elif param == 'mslp':
         if med > 3000: a = a / 100.0
         if not (850 < float(np.nanmedian(a)) < 1120): raise ValueError('unphysical MSLP')
+    # Broad physical guardrails, not plotting bounds. Reject a corrupted
+    # field rather than silently clipping its extrema to palette endpoints.
+    bounds = {'t2m': (-115.0, 70.0), 'z500': (300.0, 700.0),
+              'mslp': (800.0, 1150.0)}
+    low, high = bounds[param]
+    finite = a[np.isfinite(a)]
+    if np.any((finite < low) | (finite > high)):
+        raise ValueError(param + ': unphysical grid cell')
     return a
 
 def render(field, param, dest):
