@@ -57,6 +57,41 @@ def check_public_samples(host,cat):
    if im.size!=(v['display_image_width'],v['display_image_height']):raise RuntimeError('public raster geometry')
    im.verify()
  print('APPI 12 public sample files verified against exact source manifest and SHA')
+def choose_ready_source(plan, head=None):
+    """Check exact primary sources before heavy acquisition. No stale or mixed IFS cycles.
+    CAMS may use the immediately preceding complete native run if valid coverage extends
+    to 72h after IFS init and the actual stated CAMS cycle is retained (max age 18h).
+    """
+    from datetime import datetime,timedelta
+    from urllib.request import Request,urlopen
+    from urllib.error import HTTPError
+    from source_plan import source_plan
+    if head is None:
+        def head(url):
+            try:
+                with urlopen(Request(url,method='HEAD'),timeout=15) as r:return r.status
+            except HTTPError as exc:
+                if exc.code==404:return 404
+                raise
+    nominal=plan["cams_cycle"]
+    for res in (.1,.25):
+        src=source_plan(plan["ifs_cycle"],nominal,res,duration=72)
+        for end in (src["ifs_index_plan"][0],src["ifs_index_plan"][-1]):
+            for name in ("index","pl_index","sfc_index"):
+                if name in end and head(end[name])!=200:return None,"IFS native source not ready: "+end[name]
+    init=datetime.fromisoformat(plan["ifs_cycle"]);cam=datetime.fromisoformat(nominal)
+    while (init-cam).total_seconds()<=18*3600:
+        cycle=cam.isoformat()
+        src=source_plan(plan["ifs_cycle"],cycle,.1,duration=72)
+        urls=src["cams_object_plan"]
+        codes=[head(urls[0]),head(urls[-1])]
+        if codes==[200,200]:
+            return {**plan,"cams_cycle":cycle},"CAMS native cycle ready: "+cycle
+        if any(code not in (200,404) for code in codes):
+            return None,"CAMS source status unverified"
+        cam-=timedelta(hours=12)
+    return None,"No CAMS cycle with verified start/end coverage within 18 hours"
+
 def main():
  q=argparse.ArgumentParser();q.add_argument('--catalog',help='local manifest for dry-run planning');q.add_argument('--scratch',default='appi_scratch');q.add_argument('--out',default='appi_out');q.add_argument('--static',default='static');q.add_argument('--plan-only',action='store_true');q.add_argument('--publish',action='store_true');a=q.parse_args()
  if a.publish and (os.getenv('METSTAT_APPI_ENABLED')!='1' or os.getenv('METSTAT_APPI_RELEASE_APPROVED')!='1'):raise ValueError('exact release gate not enabled')
@@ -69,10 +104,15 @@ def main():
  if p['status']=='already_complete' and a.publish and not a.plan_only:check_public_samples(host,cat);return
  if p['status']!='build' or a.plan_only:return
  if not a.publish:raise ValueError('use auto_appi.py directly to build a local scratch candidate')
+ p,reason=choose_ready_source(p)
+ print(reason,flush=True)
+ if p is None:
+  print('APPI deferred: exact source not ready; existing sidecar preserved',flush=True);return
  key=os.environ.get('MX_KEY','')
  if not key:raise ValueError('missing upload credential')
  subprocess.run([sys.executable,str(Path(__file__).with_name('auto_appi.py')),'--ifs-cycle',p['ifs_cycle'],'--cams-cycle',p['cams_cycle'],'--scratch',a.scratch,'--out',a.out,'--static',a.static],check=True)
- if select(read_catalog(host))!=p:raise RuntimeError('authoritative weather run changed or package already complete')
+ latest=select(read_catalog(host))
+ if latest.get('status')!='build' or latest.get('run')!=p['run'] or latest.get('expected_maps')!=p['expected_maps']:raise RuntimeError('authoritative weather run changed or package already complete')
  import requests
  out=Path(a.out)/'appi_transfer.zip'
  # Never retry an ambiguous write; verify actual current catalog once after attempt.
