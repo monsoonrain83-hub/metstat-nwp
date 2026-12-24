@@ -21,19 +21,53 @@ def combine_catalog(base,sidecar):
   if (row.get('m'),row.get('p'),row.get('r'),row.get('run'),row.get('v'),row.get('s'),row.get('f'))!=(m,p,r,run,v,lead,f) or f in seen:raise ValueError('APPI sidecar row identity')
   seen.add(f);extra.append(row)
  return {**base,'items':base['items']+extra}
-def read_catalog(host):
- import requests
+class TransientCatalogGateway(RuntimeError):
+ """Only an explicitly retryable public GET gateway failure; not absent data."""
+ def __init__(self,endpoint,status):
+  super().__init__(f'{endpoint}: HTTP {status}, catalog unverified')
+  self.endpoint,self.status=endpoint,status
+
+def read_catalog_json(host,endpoint,cap,allow_empty=False):
+ import requests,time
+ deadline=time.monotonic()+45
  headers={'Cache-Control':'no-cache','Accept':'application/json'}
- r=requests.get(host+'/model_catalog.php',timeout=(10,25),allow_redirects=False,headers=headers)
- r.raise_for_status()
- if r.status_code!=200 or len(r.content)>=30_000_000:raise ValueError('NWP catalog response')
- base=r.json()
- a=requests.get(host+'/appi_catalog_only.php',timeout=(10,25),allow_redirects=False,headers=headers)
- # Exact empty JSON from the installed endpoint is distinct from a missing route.
- if a.status_code==404 and a.headers.get('Content-Type','').startswith('application/json') and a.json()=={'error':'APPI catalog unavailable'}:return base
- a.raise_for_status()
- if a.status_code!=200 or len(a.content)>2_000_000:raise ValueError('APPI sidecar response')
- return combine_catalog(base,a.json())
+ with requests.get(host+'/'+endpoint,timeout=(10,25),allow_redirects=False,headers=headers,stream=True) as r:
+  if r.status_code in (502,504):
+   raise TransientCatalogGateway(endpoint,r.status_code)
+  # A 503 may be the endpoint deliberately rejecting an invalid existing catalog.
+  # Never retry or translate it into empty APPI data. Same for 401/403/429.
+  if r.status_code!=200 and not (allow_empty and r.status_code==404):
+   r.raise_for_status();raise ValueError(endpoint+' unexpected status')
+  if not r.headers.get('Content-Type','').lower().startswith('application/json'):
+   raise ValueError(endpoint+' non-JSON response')
+  b=bytearray()
+  for chunk in r.iter_content(chunk_size=65536):
+   if time.monotonic()>deadline:raise TimeoutError(endpoint+' read deadline')
+   b.extend(chunk)
+   if len(b)>cap:raise ValueError(endpoint+' response too large')
+  q=json.loads(b)
+  if r.status_code==404:
+   if q=={'error':'APPI catalog unavailable'}:return None
+   raise ValueError('unexpected APPI 404 body')
+  return q
+
+def read_catalog(host,*,preflight_retry=False,sleep=None):
+ # Only initial read-only preflight may retry once. Re-read both catalogs,
+ # never mix an earlier base with a later sidecar after a gateway failure.
+ if sleep is None:
+  import time
+  sleep=time.sleep
+ for attempt in range(2 if preflight_retry else 1):
+  try:
+   base=read_catalog_json(host,'model_catalog.php',29_999_999)
+   if not isinstance(base,dict) or not isinstance(base.get('items'),list):raise ValueError('NWP catalog shape')
+   sidecar=read_catalog_json(host,'appi_catalog_only.php',2_000_000,allow_empty=True)
+   return base if sidecar is None else combine_catalog(base,sidecar)
+  except TransientCatalogGateway as exc:
+   if not preflight_retry or attempt:raise
+   print(f'APPI initial catalog preflight transient {exc.endpoint} HTTP {exc.status}; one bounded retry in 3s',flush=True)
+   sleep(3)
+ raise RuntimeError('unreachable APPI preflight')
 def check_public_samples(host,cat):
  import requests,hashlib,io
  from PIL import Image
@@ -114,7 +148,7 @@ def main():
  if a.catalog:cat=json.loads(Path(a.catalog).read_text());host=None
  else:
   if not a.publish:raise ValueError('explicit local catalog required for local plan')
-  host=checked_host(os.environ['MX_HOST']);cat=read_catalog(host)
+  host=checked_host(os.environ['MX_HOST']);cat=read_catalog(host,preflight_retry=True)
  p=select(cat);print(json.dumps(p),flush=True)
  if p['status']=='already_complete' and a.publish and not a.plan_only:check_public_samples(host,cat);return
  if p['status']!='build' or a.plan_only:return
