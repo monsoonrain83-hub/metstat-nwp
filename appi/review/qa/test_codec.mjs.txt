@@ -1,0 +1,32 @@
+
+import fs from 'node:fs';import path from 'node:path';import zlib from 'node:zlib';import crypto from 'node:crypto';import assert from 'node:assert/strict';
+const root='appi_receipt_fix_candidate/live12_out/diagnostics';
+const source=fs.readFileSync('appi_scope_025_candidate/diagnostics-reader.mjs','utf8').replace("import {diagnosticsIndex} from './diagnostics-index.mjs';","const diagnosticsIndex={};");
+const {loadTable,value}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
+const sha=b=>crypto.createHash('sha256').update(b).digest('hex');
+const desc=(b,q,id)=>({source:q.source,cycle:q.cycle,resolution:q.resolution,valid_start:q.valid_start,valid_end:q.valid_end,url:'./diagnostics-'+id+'-'+sha(b).slice(0,12)+'.json',bytes:b.length,sha256:sha(b)});
+const fetcher=b=>async()=>new Response(b);
+for(const f of fs.readdirSync(root).filter(x=>x.endsWith('.json'))){
+ const old=fs.readFileSync(root+'/'+f),q=JSON.parse(old);
+ if(old.length<=8_000_000){
+  const t=await loadTable(desc(old,q,'legacy'),fetcher(old));
+  for(const [k,x] of Object.entries(q.fields))assert.deepEqual(Buffer.from(t.fields[k].view.buffer),Buffer.from(x.base64,'base64'));
+ }
+ const z=structuredClone(q);
+ for(const x of Object.values(z.fields)){const raw=Buffer.from(x.base64,'base64'),c=zlib.gzipSync(raw);if(c.length<raw.length){x.codec='gzip';x.base64=c.toString('base64')}}
+ const b=Buffer.from(JSON.stringify(z));assert(b.length<8_000_000);
+ const t=await loadTable(desc(b,z,'gzip'),fetcher(b));
+ for(const [k,x] of Object.entries(q.fields)){
+  assert.deepEqual(Buffer.from(t.fields[k].view.buffer),Buffer.from(x.base64,'base64'));
+ }
+ console.log(f,old.length,'->',b.length,'all fields byte-identical');
+}
+const basic={source:'IFS',cycle:'2026-12-23T12:00:00+00:00',valid_start:'2026-12-23T12:00:00+00:00',valid_end:'2026-12-26T12:00:00+00:00',resolution:.25,lat:[0,.25],lon:[0,.25],fields:{x:{shape:[3,2,2],scale:1,bytes_per_value:2,sentinel:-32768,codec:'gzip',base64:zlib.gzipSync(Buffer.alloc(1000000)).toString('base64')}}};
+const reject=async(q,id,pattern)=>{const b=Buffer.from(JSON.stringify(q));await assert.rejects(loadTable(desc(b,q,id),fetcher(b)),pattern)};
+// Inflate beyond expected but compressed length smaller than expected is required; expected = 240k, gzip payload represents 1M.
+const bomb=structuredClone(basic);bomb.lat=Array.from({length:200},(_,i)=>i*.25);bomb.lon=Array.from({length:200},(_,i)=>i*.25);bomb.fields.x.shape=[3,200,200];await reject(bomb,'bomb',/overflow/);
+const short=structuredClone(bomb);short.fields.x.base64=zlib.gzipSync(Buffer.alloc(1200)).toString('base64');await reject(short,'short',/dimension/);
+const invalid=structuredClone(bomb);invalid.fields.x.codec='other';await reject(invalid,'codec',/unknown field codec/);
+const oversize=structuredClone(bomb);oversize.lat=Array.from({length:1000},(_,i)=>i*.25);oversize.lon=Array.from({length:1000},(_,i)=>i*.25);oversize.fields.x.shape=[3,1000,1000];await reject(oversize,'oversize',/unsafe field size/);
+const b=Buffer.from(JSON.stringify(bomb));const d=desc(b,bomb,'badsha');d.sha256='f'.repeat(64);await assert.rejects(loadTable(d,fetcher(b)),/integrity mismatch/);
+console.log('PASS legacy raw, all actual gzip arrays incl native 0.1/0.25/CAMS/pop, expected byte cap, overflow, short decode, codec and hash failures');

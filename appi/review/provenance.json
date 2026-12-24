@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "review_only": true,
+  "base_commit": "63759ab1321cfd5ab7ce07726514c0a330a75223",
+  "observed_main_at_review": "60611f70c8119ed29a4d9e54f85a1883cb9c26d1",
+  "baseline_git_blobs": {
+    "appi/auto_appi.py": "bde8a021cc2b31b86fd9c242270f78b3cb295089",
+    "appi/build_run.py": "a1d6d653cb4f1c503d31f111bb42b949591877d5",
+    "appi/ci_plan.py": "17935436da9158f27a84adbcdf0554e06053c466",
+    "appi/ci_runner.py": "7944d36a2c99617362357088f029eee7368295d9"
+  },
+  "candidate_local_sha256": {
+    "auto_appi.py": "f31d4548a8918ca2cb24ac3018d25105db34064e8805df404697b2508e4da9b4",
+    "build_run.py": "3fdc6f71f4792f7c9152183ad29c9dd91619769554d7eb6ab78d00d032172cf3",
+    "ci_plan.py": "db56c63b9ed46dbddb28f83c727655f81cc0593a8c6671b7e70f3a4774cdabac",
+    "ci_runner.py": "0ebdd5e8a2a7a2c5556e6e733fdc31b13ac9ddc8f2b93992adb073c93dd597a7",
+    "diagnostics-reader.mjs": "bf6e10c2962cc7a5d4d4baba745904d17efe66d6f1b89f7ecb0a68823d2697fd",
+    "test_scope.py": "20fa826c3ff4d778ca82e9308c6b1b8727ba950df124acd5ae7b7d62ed1d2cae",
+    "test_bundle_reject.py": "fe3dd1c88102f7b6028a21d07a82f6d827ae55e1648c18aadafc7f81ab390d2d",
+    "test_codec.mjs": "73076a83b55411afc67e2e4913653ba5aa9d4febed07cc9da09a8543a3f4e482",
+    "test_python_codec.mjs": "584b9e006050878ff74b106dbd30829285dd031f3b1343668ad5bbed80258b88",
+    "test_php_scope.mjs": "466b09c2e79d639bcda2b926a71d939afb3dc7520e558e7dc11aa36c871ad704",
+    "actual12_scope025/appi_transfer.zip": "bb5044efe8508e8e0bfe1260643ff83d23b6ac6bb29d11a3df1963e38760455b",
+    "actual12_scope025/tile_fixture/source_receipts.json": "984900bc6b20dfe7ccb83857a17079eb133ca4fddf789f249f5193f7cc1272cc",
+    "actual12_scope025/stage/data/appi/catalog.json": "5c929b5c63cdf4b13364f267294ac33c44f53ef7eba3010e0a9ce653187280b6"
+  },
+  "reader_baseline_sha256": "6618b67bba64c490b7d730500970c91e31a267fcddb3b9c9e5b25e456ac1d594",
+  "historical_fixture": {
+    "publishable": false,
+    "ifs_cycle": "2026-12-23T12:00:00+00:00",
+    "ifs_native_grid": [
+      1440,
+      721
+    ],
+    "ifs_resolution_degrees": 0.25,
+    "cams_cycle": "2026-12-23T00:00:00+00:00",
+    "cams_resolution_degrees": 0.4,
+    "valid_end": "2026-12-26T12:00:00+00:00",
+    "grib_messages": 275,
+    "cams_objects": 25,
+    "map_count": 30,
+    "diagnostic_assets": 3,
+    "map_hashes_equal_prior": 30,
+    "zip_bytes": 3712973,
+    "diagnostic_wide_raw_bytes": 10183894,
+    "diagnostic_wide_gzip_bytes": 3358687,
+    "zip_archive_included": false
+  },
+  "qa": {
+    "python_original_regression_cases": 4,
+    "bundle_adversarial_rejections": 10,
+    "actual_packed_fields_roundtrip": "byte identical .1, .25, CAMS, population; legacy raw plus gzip",
+    "host_fixture": "PHP8.3 WASM, exact prior host candidate, 30 rows accepted with stale/interrupt/idempotence and NWP manifest unchanged; not live",
+    "workflow_inventory": 61,
+    "workflow_push_branch_matches": 0,
+    "workflow_create_event_matches": 0
+  },
+  "limitations": [
+    "Host reader exact SHA and cache-busted live behavior must be verified before enabling compression.",
+    "Historical package not included and cannot be published as current run.",
+    "Existing 9km full path preserved; separate scope release requires root review and live evidence."
+  ]
+}

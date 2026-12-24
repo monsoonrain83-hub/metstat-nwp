@@ -68,13 +68,13 @@ def read_catalog(host,*,preflight_retry=False,sleep=None):
    print(f'APPI initial catalog preflight transient {exc.endpoint} HTTP {exc.status}; one bounded retry in 3s',flush=True)
    sleep(3)
  raise RuntimeError('unreachable APPI preflight')
-def check_public_samples(host,cat):
+def check_public_samples(host,cat,model=None):
  import requests,hashlib,io
  from PIL import Image
- target=select(cat)
+ target=select(cat,model)
  if target['status']!='already_complete':raise RuntimeError('incomplete catalog')
  samples=[]
- for m in ('ecmwf','ecmwf9'):
+ for m in (('ecmwf','ecmwf9') if model is None else (model,)):
   for r in ('iran','me','eu'):
    a=sorted((x for x in cat['items'] if x.get('m')==m and x.get('r')==r and x.get('run')==target['run'] and x.get('p') in ('appiaq24','appiper72')),key=lambda x:x['s'])
    if not a:raise RuntimeError('missing public APPI series')
@@ -90,7 +90,7 @@ def check_public_samples(host,cat):
   with Image.open(io.BytesIO(b)) as im:
    if im.size!=(v['display_image_width'],v['display_image_height']):raise RuntimeError('public raster geometry')
    im.verify()
- print('APPI 12 public sample files verified against exact source manifest and SHA')
+ print(f'APPI {len(samples)} public sample files verified against exact source manifest and SHA')
 def choose_ready_source(plan, head=None):
     """Check exact primary sources before heavy acquisition. No stale or mixed IFS cycles.
     CAMS may use the immediately preceding complete native run if valid coverage extends
@@ -117,7 +117,7 @@ def choose_ready_source(plan, head=None):
             return None, type(exc).__name__
 
     nominal=plan["cams_cycle"]
-    for res in (.1,.25):
+    for res in ((.25,) if plan.get('model')=='ecmwf' else (.1,.25)):
         src=source_plan(plan["ifs_cycle"],nominal,res,duration=72)
         for end in (src["ifs_index_plan"][0],src["ifs_index_plan"][-1]):
             for name in ("index","pl_index","sfc_index"):
@@ -141,16 +141,65 @@ def choose_ready_source(plan, head=None):
         cam-=timedelta(hours=12)
     return None,"No CAMS cycle with verified start/end coverage within 18 hours"
 
+def verify_scope_bundle(path,plan,model=None):
+ """Fail closed before upload: exact complete model(s), no extra rows or namespaces."""
+ import zipfile,hashlib,re
+ from datetime import datetime,timedelta
+ from ci_plan import REQUIRED_MODELS,PIDS,REGIONS
+ from catalog_bridge import validated_entry
+ wanted=REQUIRED_MODELS if model is None else (model,)
+ expected={(m,r,p,h) for m in wanted for r in REGIONS for p in PIDS for h in ([72] if p=='appiper72' else [24,48,72])}
+ actual=set();references=set();diagnostic_identity={}
+ with zipfile.ZipFile(path) as z:
+  names=z.namelist()
+  if len(names)!=len(set(names)) or z.getinfo('catalog.json').file_size>2_000_000:raise ValueError('bundle shape')
+  c=json.loads(z.read('catalog.json'))
+  if set(c)!={'schema','items'} or c['schema']!=1 or not isinstance(c['items'],list) or len(c['items'])!=len(expected):raise ValueError('incomplete scope')
+  for row in c['items']:
+   x=row['appi'];m,p,r,run,v,h=validated_entry(x)
+   f=f"data/appi/{m}/{run}/{r}/{p}_{v}."+("webp" if r=="me" else "png")
+   identity=(m,r,p,h)
+   if identity not in expected or identity in actual or run!=plan['run'] or row.get('f')!=f or (row.get('m'),row.get('r'),row.get('p'),row.get('s'),row.get('v'),row.get('run'))!=(m,r,p,h,v,run):raise ValueError('scope row identity')
+   actual.add(identity)
+   assets=x.get('diagnostic_assets',{})
+   if set(assets)!=({'cams','wide','population'} if model=='ecmwf' else {'cams','iran','wide','population'}):raise ValueError('diagnostic scope')
+   expected_ifs=datetime.fromisoformat(plan['ifs_cycle']);expected_cams=datetime.fromisoformat(plan['cams_cycle'])
+   for name,q in assets.items():
+    source,res={'cams':('CAMS',.4),'wide':('IFS',.25),'iran':('IFS',.1),'population':('WorldPop',.1)}[name]
+    if q['source']!=source or q['resolution']!=res:raise ValueError('diagnostic native source')
+    if source!='WorldPop':
+     if datetime.fromisoformat(q['cycle'])!=(expected_cams if source=='CAMS' else expected_ifs) or datetime.fromisoformat(q['valid_start'])!=expected_ifs or datetime.fromisoformat(q['valid_end'])!=expected_ifs+timedelta(hours=72):raise ValueError('diagnostic exact cycle/window')
+    name=q['url']
+    if not re.fullmatch(r'data/appi/diagnostics/diagnostics-[a-z0-9-]+-[a-f0-9]{12}\.json',name) or not re.fullmatch(r'[a-f0-9]{64}',q['sha256']) or not name.endswith(q['sha256'][:12]+'.json'):raise ValueError('diagnostic path')
+    if type(q['bytes']) is not int or not (0<q['bytes']<=8_000_000) or z.getinfo(name).file_size!=q['bytes']:raise ValueError('diagnostic cap')
+    key=(q['bytes'],q['sha256'])
+    if name in diagnostic_identity and diagnostic_identity[name]!=key:raise ValueError('diagnostic reference conflict')
+    if name not in diagnostic_identity and hashlib.sha256(z.read(name)).hexdigest()!=q['sha256']:raise ValueError('diagnostic integrity')
+    diagnostic_identity[name]=key;references.add(name)
+   if not 0<x['file_bytes']<=4_000_000 or z.getinfo(f).file_size!=x['file_bytes'] or hashlib.sha256(z.read(f)).hexdigest()!=x['file_sha256']:raise ValueError('raster integrity')
+   references.add(f)
+  if actual!=expected or set(names)!=references|{'catalog.json'}:raise ValueError('unexpected scope paths')
+ return len(actual)
+
 def main():
- q=argparse.ArgumentParser();q.add_argument('--catalog',help='local manifest for dry-run planning');q.add_argument('--scratch',default='appi_scratch');q.add_argument('--out',default='appi_out');q.add_argument('--static',default='static');q.add_argument('--plan-only',action='store_true');q.add_argument('--publish',action='store_true');a=q.parse_args()
+ q=argparse.ArgumentParser();q.add_argument('--catalog',help='local manifest for dry-run planning');q.add_argument('--scratch',default='appi_scratch');q.add_argument('--out',default='appi_out');q.add_argument('--static',default='static');q.add_argument('--plan-only',action='store_true');q.add_argument('--publish',action='store_true');q.add_argument('--model',choices=('ecmwf','ecmwf9'));q.add_argument('--compress-native',action='store_true');a=q.parse_args()
  if a.publish and (os.getenv('METSTAT_APPI_ENABLED')!='1' or os.getenv('METSTAT_APPI_RELEASE_APPROVED')!='1'):raise ValueError('exact release gate not enabled')
  if a.catalog and a.publish:raise ValueError('cannot publish from a local fixture catalog')
  if a.catalog:cat=json.loads(Path(a.catalog).read_text());host=None
  else:
   if not a.publish:raise ValueError('explicit local catalog required for local plan')
   host=checked_host(os.environ['MX_HOST']);cat=read_catalog(host,preflight_retry=True)
- p=select(cat);print(json.dumps(p),flush=True)
- if p['status']=='already_complete' and a.publish and not a.plan_only:check_public_samples(host,cat);return
+ p=select(cat,a.model)
+ # Never rebuild an already committed model package when the missing model
+ # is now ready: the immutable raster path may have a different CAMS cycle.
+ if a.model is None and p['status']=='build':
+  by={m:select(cat,m) for m in ('ecmwf','ecmwf9')}
+  missing=[m for m,q in by.items() if q.get('status')=='build' and q.get('run')==p['run']]
+  done=[m for m,q in by.items() if q.get('status')=='already_complete' and q.get('run')==p['run']]
+  if len(missing)==1 and len(done)==1:
+   a.model=missing[0];p=by[a.model]
+ print(json.dumps(p),flush=True)
+ if p['status']=='already_complete' and a.publish and not a.plan_only:check_public_samples(host,cat,a.model);return
  if p['status']!='build' or a.plan_only:return
  if not a.publish:raise ValueError('use auto_appi.py directly to build a local scratch candidate')
  p,reason=choose_ready_source(p)
@@ -159,18 +208,22 @@ def main():
   print('APPI deferred: exact source not ready; existing sidecar preserved',flush=True);return
  key=os.environ.get('MX_KEY','')
  if not key:raise ValueError('missing upload credential')
- subprocess.run([sys.executable,str(Path(__file__).with_name('auto_appi.py')),'--ifs-cycle',p['ifs_cycle'],'--cams-cycle',p['cams_cycle'],'--scratch',a.scratch,'--out',a.out,'--static',a.static],check=True)
- latest=select(read_catalog(host))
+ args=[sys.executable,str(Path(__file__).with_name('auto_appi.py')),'--ifs-cycle',p['ifs_cycle'],'--cams-cycle',p['cams_cycle'],'--scratch',a.scratch,'--out',a.out,'--static',a.static]
+ if a.model:args+=['--output-model',a.model]
+ if a.compress_native:args+=['--compress-native']
+ subprocess.run(args,check=True)
+ latest=select(read_catalog(host),a.model)
  if latest.get('status')!='build' or latest.get('run')!=p['run'] or latest.get('expected_maps')!=p['expected_maps']:raise RuntimeError('authoritative weather run changed or package already complete')
  import requests
  out=Path(a.out)/'appi_transfer.zip'
+ verify_scope_bundle(out,p,a.model)
  # Never retry an ambiguous write; verify actual current catalog once after attempt.
  try:
   with out.open('rb')as f:r=requests.post(host+'/appi_ingest.php',files={'bundle':('appi_transfer.zip',f,'application/zip')},headers={'X-Upload-Key':key},timeout=(15,180),allow_redirects=False)
   if r.status_code!=200 or not r.json().get('ok'):raise RuntimeError('APPI host did not accept package')
  except Exception:
-  if select(read_catalog(host))['status']!='already_complete':raise
+  if select(read_catalog(host),a.model)['status']!='already_complete':raise
  result=read_catalog(host)
- if select(result)['status']!='already_complete':raise RuntimeError('public catalog failed readback')
- check_public_samples(host,result)
+ if select(result,a.model)['status']!='already_complete':raise RuntimeError('public catalog failed readback')
+ check_public_samples(host,result,a.model)
 if __name__=='__main__':main()

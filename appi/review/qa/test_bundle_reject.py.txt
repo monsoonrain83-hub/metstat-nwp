@@ -1,0 +1,35 @@
+
+import sys,json,zipfile,io
+from pathlib import Path
+sys.path[:0]=['appi_scope_025_candidate','appi_candidate']
+from ci_runner import verify_scope_bundle
+from ci_plan import select
+p=Path('appi_scope_025_candidate/actual12_scope025/appi_transfer.zip')
+with zipfile.ZipFile(p) as z:
+ c=json.loads(z.read('catalog.json')); allfiles={f:z.read(f)for f in z.namelist() if f!='catalog.json'}
+plan=select({'models':{'ecmwf':{'run':'2026122312'}},'items':[]},'ecmwf');plan['cams_cycle']='2026-12-23T00:00:00+00:00'
+def reject(mut=None,filemut=None,extra=False):
+ import copy
+ q=copy.deepcopy(c);f=dict(allfiles)
+ if mut:mut(q)
+ if filemut:filemut(f)
+ a=io.BytesIO()
+ with zipfile.ZipFile(a,'w')as z:
+  z.writestr('catalog.json',json.dumps(q))
+  for k,b in f.items():z.writestr(k,b)
+  if extra:z.writestr('data/appi/ecmwf9/forbidden','')
+ a.seek(0)
+ try:verify_scope_bundle(a,plan,'ecmwf')
+ except (ValueError,KeyError,RuntimeError):return
+ raise AssertionError('accepted mutation')
+reject(lambda q:q['items'].pop())
+reject(lambda q:q['items'].__setitem__(1,q['items'][0]))
+reject(lambda q:q['items'][0]['appi'].__setitem__('weather_resolution',.1))
+reject(lambda q:q['items'][0]['appi'].__setitem__('source_resolution',.1))
+reject(lambda q:q['items'][0]['appi']['diagnostic_assets']['wide'].__setitem__('resolution',.1))
+reject(lambda q:q['items'][0]['appi']['diagnostic_assets'].__setitem__('iran',q['items'][0]['appi']['diagnostic_assets']['wide']))
+reject(lambda q:q['items'][0]['appi']['diagnostic_assets']['cams'].__setitem__('cycle','2026-12-23T12:00:00+00:00'))
+reject(filemut=lambda f:f.__setitem__(next(iter(f)),b'x'))
+reject(lambda q:q['items'][1]['appi']['diagnostic_assets']['wide'].__setitem__('sha256','0'*64))
+reject(extra=True)
+print('PASS 10 fail-closed bundle mutations: incomplete, duplicate, false native resolution, false CAMS resolution, bad asset resolution, 9km descriptor, wrong CAMS cycle, corrupted body, stray 9km namespace')

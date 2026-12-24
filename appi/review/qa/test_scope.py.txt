@@ -1,0 +1,44 @@
+
+import sys,json,zipfile,hashlib,base64,gzip,collections
+from pathlib import Path
+sys.path[:0]=['appi_scope_025_candidate','appi_candidate']
+from ci_runner import verify_scope_bundle,choose_ready_source
+from ci_plan import select
+from build_run import verify_weather_receipts
+from catalog_bridge import validated_entry
+d=Path('appi_scope_025_candidate/actual12_scope025')
+p=Path('appi_receipt_fix_candidate/live12_out')
+z=d/'appi_transfer.zip'
+cat=json.loads((d/'stage/data/appi/catalog.json').read_text())
+old=json.loads((p/'stage/data/appi/catalog.json').read_text())
+base={'models':{'ecmwf':{'run':'2026122312'},'ecmwf9':{'run':'2026122306'},'gfs':{'run':'2026122312'}},'items':[]}
+gate=select(base,'ecmwf');assert gate['expected_maps']==30;assert select(base)['status']=='wait_for_aligned_IFS_runs'
+gate['cams_cycle']='2026-12-23T00:00:00+00:00'
+assert verify_scope_bundle(z,gate,'ecmwf')==30
+b=dict(base,items=cat['items']);assert select(b,'ecmwf')['status']=='already_complete';assert select(b,'ecmwf9')['status']=='build'
+assert select(dict(b,items=cat['items'][:-1]),'ecmwf')['status']=='build'
+assert select(dict(b,models={'ecmwf':{'run':'2026122318'}}),'ecmwf')['status']=='build'
+assert all(r['m']=='ecmwf' and '/ecmwf9/' not in r['f'] and r['appi']['weather_resolution']==.25 and r['appi']['source_resolution']==r['appi']['composition_resolution']==.4 for r in cat['items'])
+refs={r['f']:r['appi']['file_sha256']for r in old['items'] if r['m']=='ecmwf'}
+assert {r['f']:r['appi']['file_sha256']for r in cat['items']}==refs
+s=json.loads((d/'tile_fixture/source_receipts.json').read_text());oldsource=json.loads((p/'tile_fixture/source_receipts.json').read_text())
+assert list(s['weather_receipts'])==['ecmwf'] and len(s['weather_receipts']['ecmwf'])==275 and len(s['cams'])==25
+assert s['weather_receipts']['ecmwf']==oldsource['weather_receipts']['ecmwf'] and s['cams']==oldsource['cams']
+for q in s['weather_receipts']['ecmwf']:
+ md=q['metadata'];assert '/0p25/' in q['source_url'] and md['dataDate']==20261223 and md['dataTime']==1200 and md['Ni']==1440 and md['Nj']==721 and md['iDirectionIncrementInDegrees']==md['jDirectionIncrementInDegrees']==.25
+ key=q['key'];f=Path('appi_receipt_fix_candidate/live12_scratch/ecmwf/raw')/f"{q['lead']:02d}_{key}.grib2";assert f.stat().st_size==q['bytes'] and hashlib.sha256(f.read_bytes()).hexdigest()==q['sha256']
+proof=verify_weather_receipts(s['weather_receipts']['ecmwf'],gate['ifs_cycle'],.25,range(0,73,6))
+assert all(r['appi']['verified_weather_receipt_sha256']==proof for r in cat['items'])
+for k,newdesc in cat['items'][0]['appi']['diagnostic_assets'].items():
+ olddesc=next(r for r in old['items'] if r['m']=='ecmwf')['appi']['diagnostic_assets'][k]
+ ref=json.loads((p/'stage'/olddesc['url']).read_text()); nd=json.loads((d/'stage'/newdesc['url']).read_text())
+ for f,r in ref['fields'].items():
+  x=nd['fields'][f];raw=base64.b64decode(x['base64'],validate=True)
+  if x.get('codec')=='gzip':raw=gzip.decompress(raw)
+  assert raw==base64.b64decode(r['base64'],validate=True) and all(x[j]==r[j]for j in ('shape','scale','bytes_per_value','sentinel'))
+ print(k,olddesc['bytes'],'->',newdesc['bytes'])
+calls=[]
+def head(url):calls.append(url);return 200 if '/0p1/' not in url else 404
+ready,reason=choose_ready_source(select(base,'ecmwf'),head=head)
+assert ready and all('/0p1/' not in u for u in calls)
+print('PASS actual prior 12Z: 275 raw official 0.25 GRIB SHA, 25 CAMS identical receipts, 30/30 exact raster hashes same as legacy full build, independent exact scope/provenance and no 0.1 HEAD. 72h dust separate, lossless packed fields verified; no current-run or production claim')

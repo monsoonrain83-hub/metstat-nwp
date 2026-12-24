@@ -1,0 +1,27 @@
+
+import {PHP} from '@php-wasm/universal';import {loadNodeRuntime} from '@php-wasm/node';import fs from 'node:fs';import assert from 'node:assert/strict';import crypto from 'node:crypto';
+import {mergeAppiCatalog,selectAppiItems} from '../viewer/appi-catalog-adapter.mjs';
+const php=new PHP(await loadNodeRuntime('8.3',{emscriptenOptions:{processId:12}}));
+try{
+ const base={models:{ecmwf:{run:'2026122312'},ecmwf9:{run:'2026122306'},gfs:{run:'2026122312'}},params:[{id:'pacc'}],scales:{},items:[{m:'gfs',p:'pacc',r:'iran',f:'ordinary.png'}],items_prev:[]};
+ await php.mkdirTree('/host/data');
+ for(const f of ['appi_ingest_lib.php','appi_catalog_merge.php','appi_catalog_only.php'])await php.writeFile('/host/'+f,fs.readFileSync('../host_candidate/'+f));
+ await php.writeFile('/host/data/manifest.json',JSON.stringify(base));
+ await php.writeFile('/bundle.zip',fs.readFileSync('../../appi_scope_025_candidate/actual12_scope025/appi_transfer.zip'));
+ async function run(code){const r=await php.run({code});if(r.exitCode!==0)throw new Error(r.errors||r.text);return r.text}
+ const fail=await run("<?php require '/host/appi_ingest_lib.php';try{appi_install_bundle('/host','/bundle.zip',true);}catch(Throwable $e){echo $e->getMessage();}");
+ assert.match(fail,/injected interruption/);assert.equal(await run("<?php echo is_file('/host/data/appi/catalog.json')?'yes':'no';"),'no');
+ const good=JSON.parse(await run("<?php require '/host/appi_ingest_lib.php'; echo json_encode(appi_install_bundle('/host','/bundle.zip'));"));
+ assert.equal(good.items,30);assert(good.ok);assert.deepEqual(good.retained_runs,{ecmwf:['2026122312'],ecmwf9:[]});
+ assert.equal(await run("<?php echo file_get_contents('/host/data/manifest.json');"),JSON.stringify(base));
+ const a=await php.run({code:"<?php $_SERVER['REQUEST_METHOD']='GET';require '/host/appi_catalog_only.php';"});
+ assert.equal(a.httpStatusCode,200);const c=JSON.parse(a.text);assert.equal(c.items.length,30);assert(c.items.every(x=>x.m==='ecmwf'&&x.appi.weather_resolution===.25&&x.appi.source_resolution===.4&&!('iran' in x.appi.diagnostic_assets)));
+ const v=mergeAppiCatalog(base,c);assert.equal(v.items.length,31);for(const r of ['iran','me','eu']){assert.equal(selectAppiItems(v,'ecmwf',r).length,10);assert.equal(selectAppiItems(v,'ecmwf9',r).length,0)}
+ assert.equal(selectAppiItems(v,'gfs','iran').length,0);
+ const repeat=JSON.parse(await run("<?php require '/host/appi_ingest_lib.php';echo json_encode(appi_install_bundle('/host','/bundle.zip'));"));assert.equal(repeat.items,30);
+ const newer=structuredClone(base);newer.models.ecmwf.run='2026122318';await php.writeFile('/host/data/manifest.json',JSON.stringify(newer));
+ const rejected=await run("<?php require '/host/appi_ingest_lib.php';try{appi_install_bundle('/host','/bundle.zip');}catch(Throwable $e){echo $e->getMessage();}");
+ assert.match(rejected,/not current weather run/);const original=await run("<?php echo file_get_contents('/host/data/appi/catalog.json');");assert.deepEqual(JSON.parse(original),c);
+ assert.equal(mergeAppiCatalog(newer,c),newer);
+ console.log('PASS PHP8.3 WASM existing host candidate: 30 real 0.25 tiles+3 assets, scoped current model despite unrelated 9km previous run, interrupted transaction preserves empty catalog, idempotence, GET200, existing viewer only 0.25+ordinary; stale run rejected and existing manifest preserved');
+}finally{php.exit(0)}

@@ -6,16 +6,18 @@ import re
 REQUIRED_MODELS=('ecmwf','ecmwf9')
 PIDS=('appiaq24','appipm24','appidust24','appiper72')
 REGIONS=('iran','me','eu')
-def select(catalog):
+def select(catalog,model=None):
+ if model is not None and model not in REQUIRED_MODELS:raise ValueError('unsupported exact model scope')
+ requested=REQUIRED_MODELS if model is None else (model,)
  models=catalog.get('models',{})
- runs=[models.get(m,{}).get('run')for m in REQUIRED_MODELS]
- if not runs[0] or runs[0]!=runs[1]:return {'status':'wait_for_aligned_IFS_runs'}
+ runs=[models.get(m,{}).get('run')for m in requested]
+ if not runs[0] or any(r!=runs[0] for r in runs):return {'status':'wait_for_aligned_IFS_runs'}
  run=runs[0]
  try:init=datetime.strptime(run,'%Y%m%d%H').replace(tzinfo=timezone.utc)
  except (ValueError,TypeError):return {'status':'invalid_IFS_run'}
  if init.hour not in (0,6,12,18):return {'status':'invalid_IFS_cycle'}
  # Check completeness of the exact current APPI package, not only count.
- expect={(m,r,p,d)for m in REQUIRED_MODELS for r in REGIONS for p in PIDS for d in ([72]if p=='appiper72' else [24,48,72])}
+ expect={(m,r,p,d)for m in requested for r in REGIONS for p in PIDS for d in ([72]if p=='appiper72' else [24,48,72])}
  have=set()
  for x in catalog.get('items',[]):
   if x.get('run')!=run or not isinstance(x.get('appi'),dict):continue
@@ -26,4 +28,4 @@ def select(catalog):
   have.add((m,r,p,s))
  if expect<=have:return {'status':'already_complete','run':run,'maps':len(expect)}
  cam=init.replace(hour=(init.hour//12)*12)
- return {'status':'build','run':run,'ifs_cycle':init.isoformat(),'cams_cycle':cam.isoformat(),'expected_maps':len(expect)}
+ return {'status':'build','run':run,'ifs_cycle':init.isoformat(),'cams_cycle':cam.isoformat(),'expected_maps':len(expect),**({'model':model} if model else {})}

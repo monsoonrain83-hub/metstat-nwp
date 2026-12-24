@@ -1,0 +1,16 @@
+
+import fs from 'node:fs';import crypto from 'node:crypto';import assert from 'node:assert/strict';
+const sr=fs.readFileSync('appi_scope_025_candidate/diagnostics-reader.mjs','utf8').replace("import {diagnosticsIndex} from './diagnostics-index.mjs';","const diagnosticsIndex={};");
+const {loadTable,diagnose}=await import('data:text/javascript;base64,'+Buffer.from(sr).toString('base64'));
+const root='appi_scope_025_candidate/actual12_scope025/stage/',prev='appi_receipt_fix_candidate/live12_out/stage/';
+const c=JSON.parse(fs.readFileSync(root+'data/appi/catalog.json'));const p=JSON.parse(fs.readFileSync(prev+'data/appi/catalog.json'));
+const assets=c.items[0].appi.diagnostic_assets,old=p.items.find(x=>x.m==='ecmwf').appi.diagnostic_assets;
+for(const [k,d] of Object.entries(assets)){
+ const b=fs.readFileSync(root+d.url);const oldJ=JSON.parse(fs.readFileSync(prev+old[k].url));
+ const q=await loadTable({...d,url:'/online/'+d.url},async()=>new Response(b));
+ for(const [field,x] of Object.entries(oldJ.fields))assert.deepEqual(Buffer.from(q.fields[field].view.buffer),Buffer.from(x.base64,'base64'));
+}
+const row=c.items.find(x=>x.p==='appipm24'&&x.s===24&&x.r==='iran');
+const result=await diagnose(29,53,0,row.appi,async u=>new Response(fs.readFileSync(root+u.replace(/^\/online\//,''))));
+assert.equal(result.weather.native.dy,.25);assert(Math.abs(result.composition.native.dy-.4)<1e-9);assert(result.population!==null);
+console.log('PASS actual Python-compressed bundle native diagnostics loaded in new reader, exact decoded bytes for all fields, 0.25 weather and 0.4 composition selected for Iran, static population separate');
