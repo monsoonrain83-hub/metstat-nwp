@@ -22,6 +22,7 @@ from PIL import Image, ImageDraw, ImageFont
 import styles, secondary, warn_icons, id_points, wind_tile, hl_centers
 from icon_end_gate import inspect_pacc_completion, MODEL_HORIZONS
 from synoptic_marks import contour_marks, draw_marks
+from temperature_display import DIRECT_TEMPERATURE_IDS, temperature_plot_field
 styles.SC.update(secondary.SECSC)
 
 UTC = timezone.utc
@@ -1698,6 +1699,8 @@ class Engine:
                 if mkey == 'ecmwf' and name == 'main':
                     st.tser[name][vt] += (d.get('temperature_2m_max') is not None, d.get('temperature_2m_min') is not None)
         made = 0
+        temp_display_cache = {}
+        temp_display_reasons = {}
         for rk, R in s.regions.items():
             if s.sink_only and rk == 'eu': continue
             for pid in sh_mine:
@@ -1719,13 +1722,22 @@ class Engine:
                 if s.mm and rk in ('iran', 'fars', 'me'): s.mm.sink(mkey, rk, pid, run, vt, field, extra)
                 if s.sink_only: continue                         # r115: فقط برای مالتی‌مدل؛ نقشهٔ تک‌مدل را job مدل می‌سازد
                 if P.get('skip_empty') and not (np.nanmax(field) >= 0.1): continue
+                display_field = None # Only direct temperature presentation, never the numeric field.
+                if pid in DIRECT_TEMPERATURE_IDS and P['sc'] == 'temp':
+                    try:
+                        display_field = temperature_plot_field(pid, P, st, D, R, vt, field, temp_display_cache, temp_display_reasons)
+                    except Exception as e:
+                        reason = 'exception:' + type(e).__name__
+                        temp_display_reasons[reason] = temp_display_reasons.get(reason, 0) + 1
                 styles_ = contour_marks(pid) if extra.get('cont') is not None else {}
                 if styles_:
                     extra = dict(extra, special_levels=styles_)
                 if rk in ('me', 'eu'):
                     mo = P.get('me') or {}; sck = mo.get('sc', P['sc'])
-                    if mo.get('k', 1.0) != 1.0: field = field * mo['k']
-                    png, lines = render_me(R, field, sck, **{k: v for k, v in extra.items() if k in ('cont', 'cont_lvls', 'cont_fmt', 'barbs', 'stream', 'lows', 'bold', 'cont_fine', 'special_levels')})
+                    if mo.get('k', 1.0) != 1.0:
+                        field = field * mo['k']
+                        if display_field is not None: display_field = display_field * mo['k']
+                    png, lines = render_me(R, field if display_field is None else display_field, sck, **{k: v for k, v in extra.items() if k in ('cont', 'cont_lvls', 'cont_fmt', 'barbs', 'stream', 'lows', 'bold', 'cont_fine', 'special_levels')})
                     rid_ = f'{run:%Y%m%d%H}'; s.up.put(mkey, rid_, fname, png, dict(r=rk, m=mkey, p=pid, s=lead, v=f'{vt:%Y%m%d%H}'))
                     if lines: s.up.put(mkey, rid_, f'{rk}/{pid}L_{vt:%Y%m%d%H}.webp', lines, dict(r=rk, m=mkey, p=pid + 'L', s=lead, v=f'{vt:%Y%m%d%H}'))
                     if extra.get('hl') is not None:                       # r63: لایهٔ مراکز L/H (شفاف، قابل روشن/خاموش در سایت)
@@ -1751,9 +1763,11 @@ class Engine:
                 if P.get('wv'): mk['wv'] = P['wv']
                 title = P['en']
                 if P['kind'] == 'win' and P['h'] == 0: title += f', {lead}h'
-                png = render(R, field, P['sc'], title, vt, run, M, P['unit'], mk, **{k_: v_ for k_, v_ in extra.items() if k_ != 'hl'})
+                png = render(R, field if display_field is None else display_field, P['sc'], title, vt, run, M, P['unit'], mk, **{k_: v_ for k_, v_ in extra.items() if k_ != 'hl'})
                 meta = dict(r=rk, m=mkey, p=pid, s=lead, v=f'{vt:%Y%m%d%H}')
                 s.up.put(mkey, f'{run:%Y%m%d%H}', fname, png, meta); st.have.add(fname); made += 1
+        if temp_display_reasons:
+            log(f'  temperature display fallback {mkey} {vt:%Y%m%d%H}: {temp_display_reasons}')
         if want_all and s.regions.get('me') is not None and not s.sink_only and in_shard('__wind__'):                     # r57: کاشی باد ترازهای ۱۰۰۰/۹۲۵/۸۵۰/۷۰۰ هکتوپاسکال برای ذرات باد (بدون نقشهٔ رنگی)
             try: s.wind_levels(st, D, s.regions['me'], vt, lead)
             except Exception as e: log(f'  ! کاشی باد ترازها {M["name"]} {vt:%Y%m%d%H}: {type(e).__name__}: {e}')
