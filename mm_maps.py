@@ -33,12 +33,27 @@ def mm_extend_params(PARAMS):
         if pid in PARAMS: PARAMS[pid]['models'] = list(dict.fromkeys(list(PARAMS[pid]['models']) + up))
 
 
+class MMWindGridError(ValueError):
+    """Wind payload does not match the exact existing regional coordinate contract."""
+
+
+def validate_wind_payload(slot, src, data, expected):
+    label = f'{slot}/{src}'
+    for name in ('f', 'bu', 'bv'):
+        a = data.get(name)
+        if a is None or np.shape(a) != expected:
+            raise MMWindGridError(f'{label} {name} shape={np.shape(a)} expected={expected}')
+    f, u, v = (np.isfinite(data[name]) for name in ('f', 'bu', 'bv'))
+    if not (u.any() and np.array_equal(u, v) and np.array_equal(f, u)):
+        raise MMWindGridError(f'{label} incomplete or nonmatching paired finite wind support')
+
+
 class MMCombiner:
     def __init__(s, nm, eng, d):
         s.nm, s.eng, s.dir = nm, eng, d; os.makedirs(d, exist_ok=True)
         s.lock = threading.Lock(); s.tick_lock = threading.Lock(); s.sec_hd = {}; s.idx = {}; s.prog = {}; s.first = {}; s.done = set(); s.have = {}; s.begun = set(); s.n = 0
         s.model = dict(name=MM_NAME, label=MM_LABEL, prov='NWP centres')
-        s.pmm = s.build_params(); s.t_log = time.time(); s.cnt = {}
+        s.pmm = s.build_params(); s.t_log = time.time(); s.cnt = {}; s.wind_grid_errors = {}; s.wind_rejected = {}
         nm_ = nm; nm_.log(f'مالتی‌مدل MetStat فعال است: {len(s.pmm)} پارامتر؛ میدان‌ها در {d}')
 
     # ---- تعریف پارامترهای مالتی‌مدل (شامل بیشینه/کمینه)
@@ -66,6 +81,13 @@ class MMCombiner:
     def hz(s, src, run):
         h = s.nm.MODELS[src]['hz']; return h[run.strftime('%H')] if isinstance(h, dict) else h
 
+    def reject_wind(s, mkey, rk, pid, run, vt, reason):
+        if mkey not in SOURCES or run.hour not in (0, 12) or pid not in ('w300', 'w500') or pid not in s.pmm: return
+        if not 0 <= (vt - run).total_seconds() / 3600 <= 120: return
+        k = (rk, pid, run, vt)
+        with s.lock:
+            if k not in s.done: s.wind_rejected.setdefault(k, {})[mkey] = reason
+
     def sink(s, mkey, rk, pid, run, vt, field, extra):
         if mkey not in SOURCES or run.hour not in (0, 12) or pid not in s.nm.PARAMS or pid not in s.pmm: return
         if not 0 <= (vt - run).total_seconds() / 3600 <= 120: return      # فقط پارامترهای مالتی‌مدل (بدون گروه وزنی مثل w10 رد می‌شوند)
@@ -88,6 +110,9 @@ class MMCombiner:
                 return
             os.replace(tmp, path)
             s.idx.setdefault(k, {})[mkey] = path; s.first.setdefault(k, time.time())
+            if pid in ('w300', 'w500') and k in s.wind_rejected:
+                s.wind_rejected[k].pop(mkey, None)
+                if not s.wind_rejected[k]: s.wind_rejected.pop(k, None)
 
     def progress(s, mkey, run, vt):
         with s.lock: s.prog[(mkey, run)] = max(vt, s.prog.get((mkey, run), vt))
@@ -163,6 +188,13 @@ class MMCombiner:
                 continue
             try:
                 count = s.make(k, pick)
+            except MMWindGridError as e:
+                # Keep exact inputs/key for ordinary subsequent retries, and keep previous published map.
+                message = str(e)
+                if s.wind_grid_errors.get(k) != message:
+                    s.wind_grid_errors[k] = message
+                    nm.log(f'  ! {MM_NAME} {pid} {rk} {run:%Y%m%d%H}/{vt:%Y%m%d%H}: wind grid rejected ({message}); no map published')
+                continue
             except Exception as e:
                 # Keep the NPZ inputs so transient rendering/upload errors can be retried.
                 import traceback; traceback.print_exc(); nm.log(f'  ! {MM_NAME} {pid} {rk} {vt:%Y%m%d%H}: {e}')
@@ -170,6 +202,8 @@ class MMCombiner:
             made[run] = made.get(run, 0) + count
             with s.lock:
                 s.done.add(k)
+                s.wind_grid_errors.pop(k, None)
+                s.wind_rejected.pop(k, None)
                 elapsed_inputs = s.idx.pop(k, {})
                 s.first.pop(k, None)
             for p in elapsed_inputs.values():
@@ -185,7 +219,24 @@ class MMCombiner:
     def make(s, k, pick):
         nm = s.nm; rk, pid, run, vt = k; P0 = nm.PARAMS[pid]; lead = int(round((vt - run).total_seconds() / 3600))
         if 'ecmwf' not in pick or 'gfs' not in pick: return 0  # mandatory core models for every field/time
-        s.begin(run); rid = f'{run:%Y%m%d%H}'; R = s.eng.regions[rk]; D = {m: s.load(s.idx[k][src]) for m, src in pick.items()}
+        rid = f'{run:%Y%m%d%H}'; R = s.eng.regions[rk]
+        if pid in ('w300', 'w500'):
+            with s.lock: rejected = dict(s.wind_rejected.get(k, {}))
+            if rejected: raise MMWindGridError('incomplete source vectors: '+', '.join(f'{m}: {r}' for m, r in sorted(rejected.items())))
+            expected = R.lon.shape
+            if len(expected) != 2 or R.lat.shape != expected:
+                raise MMWindGridError(f'{rk} invalid regional coordinate shape {expected}')
+            D = {}
+            for slot, src in pick.items():
+                path = s.idx[k][src]
+                want = os.path.join(s.dir, rk, pid, rid, f'{src}_{vt:%Y%m%d%H}.npz')
+                if os.path.abspath(path) != os.path.abspath(want):
+                    raise MMWindGridError(f'{slot}/{src} cache identity mismatch for {rid}/{vt:%Y%m%d%H}')
+                D[slot] = s.load(path)
+                validate_wind_payload(slot, src, D[slot], expected)
+            s.begin(run)
+        else:
+            s.begin(run); D = {m: s.load(s.idx[k][src]) for m, src in pick.items()}
         wts, season, _ = W.weights(s.grp(pid), vt, list(pick.values()), pid=pid, secondary=(P0['kind'] == 'sec'))
         if not wts: return 0
         made = 0

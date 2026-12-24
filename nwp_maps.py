@@ -310,7 +310,7 @@ class S3Source:
     def _open(s, path):
         import fsspec, shutil, tempfile
         from omfiles import OmFileReader
-        private = s.dom in ('ecmwf_ifs025', 'ecmwf_ifs')
+        private = s.dom in ('ecmwf_ifs025', 'ecmwf_ifs', 'ncep_gfs025')  # GFS13 upper and GFS28 main can read concurrently
         cache = tempfile.mkdtemp(prefix='metstat-ifs-open-') if private else os.path.join(tempfile.gettempdir(), 'omcache', s.dom)
         of = None
         try:
@@ -453,7 +453,7 @@ class S3Source:
         except Exception as e:
             log(f'  ارتفاع مدل {s.dom} خوانده نشد ({e}); اصلاح ارتفاعی دما انجام نمی‌شود'); s._hsurf = False
         finally:
-            if cache is not None and s.dom in ('ecmwf_ifs025', 'ecmwf_ifs'):
+            if cache is not None and s.dom in ('ecmwf_ifs025', 'ecmwf_ifs', 'ncep_gfs025'):
                 import shutil
                 try: r.close()
                 except Exception: pass
@@ -2066,8 +2066,17 @@ class Engine:
             return (I(rh), dict(cont=I(g) / 10, cont_lvls=np.arange(0, 1200, 2 if p == 700 else 4), hl=(p, I(g) / 10, psl)))       # r58: ۷۰۰ گام ۲ دکامتر، ۸۵۰ گام ۴ دکامتر
         if pid in ('w500', 'w300'):
             p = int(pid[1:]); u = d.get(f'wind_u_component_{p}hPa'); v = d.get(f'wind_v_component_{p}hPa')
-            if u is None: return None
+            def bad_wind(reason):
+                if s.mm and R.key in ('iran', 'fars', 'me'):
+                    s.mm.reject_wind(st.model, R.key, pid, st.run, vt, reason)
+                return None
+            if u is None and v is None: return None  # no available vector for this source
+            if u is None or v is None: return bad_wind('missing U or V component')
+            if np.ndim(u) != 2 or np.shape(u) != np.shape(v): return bad_wind('native U/V shape mismatch')
             U, V = np.asarray(I(u), dtype=float), np.asarray(I(v), dtype=float)        # r119: GFS 28km گاهی آرایهٔ dtype=object می‌داد → «'float' object has no attribute 'hypot'»
+            if U.shape != R.lon.shape or V.shape != R.lon.shape: return bad_wind('regional U/V shape mismatch')
+            pair = np.isfinite(U); valid_v = np.isfinite(V)
+            if not pair.any() or not np.array_equal(pair, valid_v): return bad_wind('incomplete or nonmatching paired finite wind support')
             return (np.hypot(U, V) * 3.6, dict(barbs=(U * 1.94384, V * 1.94384)))
         return None
 
