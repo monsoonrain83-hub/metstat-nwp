@@ -28,7 +28,8 @@ def verify_weather_receipts(receipts,cycle,res,leads):
   actual[h,k]=r['sha256']
  if set(actual)!={(h,k)for h in leads for k in WEATHER_FIELDS}:raise ValueError('incomplete IFS receipt')
  return hashlib.sha256(json.dumps(sorted((h,k,v)for(h,k),v in actual.items())).encode()).hexdigest()
-def build(ifs_cycle,cams_cycle,cams_arrays,cams_receipts,weather_receipts,out,*,duration=72):
+def build(ifs_cycle,cams_cycle,cams_arrays,cams_receipts,weather_receipts,out,*,duration=72,output_models=('ecmwf9','ecmwf')):
+ if tuple(output_models) not in (('ecmwf9','ecmwf'),('ecmwf',),('ecmwf9',)):raise ValueError('unsupported exact model scope')
  init=parse(ifs_cycle);root=Path(out);root.mkdir(parents=True,exist_ok=True);leads=tuple(range(0,duration+1,6));nd=duration//24
  expected=source_plan(ifs_cycle,cams_cycle,.1,duration=duration)
  if [r['source_url'] for r in cams_receipts]!=expected['cams_object_plan']:raise ValueError('CAMS source URLs mismatch')
@@ -47,6 +48,7 @@ def build(ifs_cycle,cams_cycle,cams_arrays,cams_receipts,weather_receipts,out,*,
  pm_streak=np.where(np.isfinite(cat).all(axis=0),mx,np.nan)
  entries=[];files={};run=init.strftime('%Y%m%d%H');models={}
  for model,res in [('ecmwf9',.1),('ecmwf',.25)]:
+  if model not in output_models:continue
   proof=verify_weather_receipts(weather_receipts[model],ifs_cycle,res,leads);models[model]={'run':run}
   plan=source_plan(ifs_cycle,cams_cycle,res,duration=duration)
   for view,bbox in VIEWS.items():
