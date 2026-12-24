@@ -1695,6 +1695,8 @@ class Engine:
             if i > 0 and lead % 24 == 0 and cp_off is None: log(f'  [{mkey}/{name}] تجمعی بارش +{lead}h: میانگین {np.nanmean(c["precip"]):.2f} · بیشینه {np.nanmax(c["precip"]):.1f} mm   (برای بررسی با منبع بیرونی)')
             if 'temperature_2m' in d and (mkey in ('ecmwf', 'gfs', 'gem') or MM_ON):
                 st.tser[name][vt] = (d['temperature_2m'], d.get('temperature_2m_max', d['temperature_2m']), d.get('temperature_2m_min', d['temperature_2m']), dt_h)
+                if mkey == 'ecmwf' and name == 'main':
+                    st.tser[name][vt] += (d.get('temperature_2m_max') is not None, d.get('temperature_2m_min') is not None)
         made = 0
         for rk, R in s.regions.items():
             if s.sink_only and rk == 'eu': continue
@@ -1982,6 +1984,17 @@ class Engine:
         if P['kind'] == 'day':
             ser = st.tser['main']; wd = P.get('win_d', 1); ts = sorted(t for t in ser if vt - timedelta(hours=24 * wd) < t <= vt)
             if len(ts) < 3 * wd: return None
+            if mkey == 'ecmwf' and R.key == 'iran' and pid in ('tmax', 'tmin'):
+                # Native 3-hour intervals through +144h, then 6-hour intervals.
+                # Reject gaps or instantaneous fallback, without changing extrema values.
+                expected = [(st.run + timedelta(hours=h), 3 if h <= 144 else 6)
+                            for h in (*range(3, min(lead, 144) + 1, 3), *range(150, lead + 1, 6))
+                            if vt - timedelta(hours=24) < st.run + timedelta(hours=h) <= vt]
+                j = 4 if pid == 'tmax' else 5
+                if (not expected or expected[-1][0] != vt or
+                    expected[0][0] - timedelta(hours=expected[0][1]) != vt - timedelta(hours=24) or
+                    ts != [t for t, _ in expected] or
+                    any(len(ser[t]) < 6 or ser[t][3] != step or not ser[t][j] for t, step in expected)): return None
             if wd > 1:                                         # میانگین ۵/۱۰ روزه: پوشش زمانی کامل لازم است (≥۹۰٪ گام‌های پنجره)
                 dts = [ser[t][3] for t in ts if ser[t][3]]; step = float(np.median(dts)) if dts else 6.0
                 if len(ts) < 0.9 * 24 * wd / max(step, 1.0): return None
