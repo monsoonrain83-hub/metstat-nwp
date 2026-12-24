@@ -247,15 +247,31 @@ def verify_scope_bundle(path,plan,model=None,*,codec_policy=None):
   if actual!=expected or set(names)!=references|{'catalog.json'}:raise ValueError('unexpected scope paths')
  return len(actual)
 
+def select_staged(cat):
+ """One current physical scope per invocation; .25 priority, no alignment assumption."""
+ by={m:select(cat,m) for m in ('ecmwf','ecmwf9')}
+ for model,p in by.items():
+  if p['status']=='build':return {**p,'model':model}
+ if all(p['status']=='already_complete' for p in by.values()):
+  return {'status':'already_complete','scopes':by}
+ return {'status':'deferred','scopes':by}
+
 def main():
- q=argparse.ArgumentParser();q.add_argument('--catalog',help='local manifest for dry-run planning');q.add_argument('--scratch',default='appi_scratch');q.add_argument('--out',default='appi_out');q.add_argument('--static',default='static');q.add_argument('--plan-only',action='store_true');q.add_argument('--publish',action='store_true');q.add_argument('--model',choices=('ecmwf','ecmwf9'));q.add_argument('--compress-native',action='store_true');q.add_argument('--reader-asset',default=os.getenv('METSTAT_APPI_READER_ASSET'));q.add_argument('--reader-sha256',default=os.getenv('METSTAT_APPI_READER_SHA256'));a=q.parse_args()
+ q=argparse.ArgumentParser();q.add_argument('--catalog',help='local manifest for dry-run planning');q.add_argument('--scratch',default='appi_scratch');q.add_argument('--out',default='appi_out');q.add_argument('--static',default='static');q.add_argument('--plan-only',action='store_true');q.add_argument('--publish',action='store_true');scope=q.add_mutually_exclusive_group();scope.add_argument('--model',choices=('ecmwf','ecmwf9'));scope.add_argument('--staged',action='store_true');q.add_argument('--ifs-fetch-workers',type=int,choices=(1,2),default=1);q.add_argument('--compress-native',action='store_true');q.add_argument('--reader-asset',default=os.getenv('METSTAT_APPI_READER_ASSET'));q.add_argument('--reader-sha256',default=os.getenv('METSTAT_APPI_READER_SHA256'));a=q.parse_args()
  if a.publish and (os.getenv('METSTAT_APPI_ENABLED')!='1' or os.getenv('METSTAT_APPI_RELEASE_APPROVED')!='1'):raise ValueError('exact release gate not enabled')
  if a.catalog and a.publish:raise ValueError('cannot publish from a local fixture catalog')
  if a.catalog:cat=json.loads(Path(a.catalog).read_text());host=None
  else:
   if not a.publish:raise ValueError('explicit local catalog required for local plan')
   host=checked_host(os.environ['MX_HOST']);cat=read_catalog(host,preflight_retry=True)
- p=select(cat,a.model)
+ p=select_staged(cat) if a.staged else select(cat,a.model)
+ if a.staged:
+  if p['status']=='build':a.model=p['model']
+  else:
+   print(json.dumps(p),flush=True)
+   if p['status']=='already_complete' and a.publish and not a.plan_only:
+    for model in ('ecmwf','ecmwf9'):check_public_samples(host,cat,model)
+   return
  # Never rebuild an already committed model package when the missing model
  # is now ready: the immutable raster path may have a different CAMS cycle.
  if a.model is None and p['status']=='build':
@@ -279,6 +295,7 @@ def main():
  args=[sys.executable,str(Path(__file__).with_name('auto_appi.py')),'--ifs-cycle',p['ifs_cycle'],'--cams-cycle',p['cams_cycle'],'--scratch',a.scratch,'--out',a.out,'--static',a.static]
  if a.model:args+=['--output-model',a.model]
  if a.compress_native:args+=['--compress-native']
+ if a.ifs_fetch_workers==2:args+=['--ifs-fetch-workers','2']
  subprocess.run(args,check=True)
  latest=select(read_catalog(host),a.model)
  if latest.get('status')!='build' or latest.get('run')!=p['run'] or latest.get('expected_maps')!=p['expected_maps']:raise RuntimeError('authoritative weather run changed or package already complete')

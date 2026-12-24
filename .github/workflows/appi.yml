@@ -78,8 +78,8 @@ jobs:
       METSTAT_APPI_ENABLED: "1"
       METSTAT_APPI_RELEASE_APPROVED: "1"
       # Exact reader approved for compressed APPI; update only with a verified compatible UI release.
-      METSTAT_APPI_READER_ASSET: "ms_online_world_archive_appi_native_3bf709ec48536633.js"
-      METSTAT_APPI_READER_SHA256: "3bf709ec48536633e813634d5295a837a4901c582f33e63c3d0a6c6f9ae18945"
+      METSTAT_APPI_READER_ASSET: "ms_online_world_archive_appi_native_ad457616012bfb79.js"
+      METSTAT_APPI_READER_SHA256: "ad457616012bfb79c6f66436d6a35b5d56a50e10c417d638c36e850ae5652525"
       MX_HOST: ${{ secrets.MX_HOST }}
       MX_KEY: ${{ secrets.MX_KEY }}
     steps:
@@ -91,4 +91,4 @@ jobs:
       - name: Install existing NWP dependencies
         run: pip install -r requirements.txt
       - name: Build and publish APPI only for exact current ready IFS run
-        run: python appi/ci_runner.py --scratch "$RUNNER_TEMP/appi/source" --out "$RUNNER_TEMP/appi/output" --static appi/static --publish --model ecmwf --compress-native
+        run: python appi/ci_runner.py --scratch "$RUNNER_TEMP/appi/source" --out "$RUNNER_TEMP/appi/output" --static appi/static --publish --staged --compress-native --ifs-fetch-workers 2

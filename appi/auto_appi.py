@@ -69,7 +69,7 @@ def transfer_zip(stage,out):
    names.add(row['f']);names.update(q['url']for q in row['appi']['diagnostic_assets'].values())
   for n in sorted(names):z.write(stage/n,n)
  return {'bytes':Path(out).stat().st_size,'sha256':hashlib.sha256(Path(out).read_bytes()).hexdigest(),'entries':len(names)}
-def auto_build(ifs_cycle,cams_cycle,scratch,out,static,*,allow_network=True,compress_native=False,output_models=('ecmwf9','ecmwf')):
+def auto_build(ifs_cycle,cams_cycle,scratch,out,static,*,allow_network=True,compress_native=False,output_models=('ecmwf9','ecmwf'),ifs_fetch_workers=1):
  if tuple(output_models) not in (('ecmwf9','ecmwf'),('ecmwf',),('ecmwf9',)):raise ValueError('unsupported exact model scope')
  init=parse(ifs_cycle);scratch=Path(scratch);out=Path(out);static=Path(static)
  scratch.mkdir(parents=True,exist_ok=True);out.mkdir(parents=True,exist_ok=True)
@@ -80,7 +80,7 @@ def auto_build(ifs_cycle,cams_cycle,scratch,out,static,*,allow_network=True,comp
  weather={};receipts={}
  for model,res in [('ecmwf9',.1),('ecmwf',.25)]:
   if model=='ecmwf9' and 'ecmwf9' not in output_models:continue
-  a,receipt=acquire_ifs(ifs_cycle,cams_cycle,res,scratch/model/'raw',scratch/model/'index',duration=72,include_vertical=True,include_environment=True,allow_network=allow_network)
+  a,receipt=acquire_ifs(ifs_cycle,cams_cycle,res,scratch/model/'raw',scratch/model/'index',duration=72,include_vertical=True,include_environment=True,allow_network=allow_network,fetch_workers=ifs_fetch_workers)
   receipts[model]=receipt
   if res==.1:
    t=np.load(static/'iran_directional_terrain.npz')
@@ -102,5 +102,5 @@ def auto_build(ifs_cycle,cams_cycle,scratch,out,static,*,allow_network=True,comp
  print(json.dumps({'stage':p,'transfer':rep,'not_published':True},indent=2))
 
 if __name__=='__main__':
- p=argparse.ArgumentParser();p.add_argument('--ifs-cycle',required=True);p.add_argument('--cams-cycle',required=True);p.add_argument('--scratch',required=True);p.add_argument('--out',required=True);p.add_argument('--static',default='static');p.add_argument('--offline',action='store_true');p.add_argument('--compress-native',action='store_true');p.add_argument('--output-model',choices=('both','ecmwf','ecmwf9'),default='both');a=p.parse_args()
- auto_build(a.ifs_cycle,a.cams_cycle,a.scratch,a.out,a.static,allow_network=not a.offline,compress_native=a.compress_native,output_models=('ecmwf9','ecmwf') if a.output_model=='both' else (a.output_model,))
+ p=argparse.ArgumentParser();p.add_argument('--ifs-cycle',required=True);p.add_argument('--cams-cycle',required=True);p.add_argument('--scratch',required=True);p.add_argument('--out',required=True);p.add_argument('--static',default='static');p.add_argument('--offline',action='store_true');p.add_argument('--compress-native',action='store_true');p.add_argument('--ifs-fetch-workers',type=int,choices=(1,2),default=1);p.add_argument('--output-model',choices=('both','ecmwf','ecmwf9'),default='both');a=p.parse_args()
+ auto_build(a.ifs_cycle,a.cams_cycle,a.scratch,a.out,a.static,allow_network=not a.offline,compress_native=a.compress_native,ifs_fetch_workers=a.ifs_fetch_workers,output_models=('ecmwf9','ecmwf') if a.output_model=='both' else (a.output_model,))
