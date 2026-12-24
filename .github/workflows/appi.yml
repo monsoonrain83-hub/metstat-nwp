@@ -1,0 +1,91 @@
+name: metstat-appi
+# Independent readiness retry: do not restart the NWP matrix while native IFS
+# 0.1-degree data is being disseminated. Existing APPI runner retains exact
+# current-run validation, complete package and published readback gates.
+on:
+  schedule:
+    - cron: "15,45 * * * *"
+  workflow_dispatch: {}
+permissions:
+  contents: read
+concurrency:
+  group: metstat-appi-live
+  cancel-in-progress: false
+jobs:
+  maintenance_gate:
+    name: Optional timed hold for model publication
+    if: ${{ vars.METSTAT_NWP_MAINTENANCE_START != '' && vars.METSTAT_NWP_MAINTENANCE_END != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    permissions:
+      contents: read
+    env:
+      METSTAT_NWP_MAINTENANCE_START: ${{ vars.METSTAT_NWP_MAINTENANCE_START }}
+      METSTAT_NWP_MAINTENANCE_END: ${{ vars.METSTAT_NWP_MAINTENANCE_END }}
+    steps:
+      - name: Wait only during an approved window
+        shell: bash
+        run: |
+          python3 - <<'PY_GATE'
+          """One bounded window for NWP writes, independent of the public app/station ingestion."""
+          from datetime import datetime, timezone
+          import os,re,time
+          MAX_SECONDS=15*60
+          FMT='%Y-%m-%dT%H:%M:%SZ'
+          def stamp(text):
+           if not re.fullmatch(r'20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z',text or ''):raise ValueError('UTC value required')
+           return datetime.strptime(text,FMT).replace(tzinfo=timezone.utc)
+          def approved_window(start,end):
+           try:
+            lo,hi=stamp(start),stamp(end)
+            if not 0<(hi-lo).total_seconds()<=MAX_SECONDS:return None
+            return lo,hi
+           except (TypeError,ValueError):return None
+          def calculate(window,now):
+           if window is None:return 0
+           lo,hi=window
+           if not lo<=now<hi:return 0
+           return max(0,(hi-now).total_seconds())
+          def gate(environ,wall=None,mono=None,sleep=None,log=print):
+           wall=wall or (lambda:datetime.now(timezone.utc));mono=mono or time.monotonic;sleep=sleep or time.sleep
+           w=approved_window(environ.get('METSTAT_NWP_MAINTENANCE_START',''),environ.get('METSTAT_NWP_MAINTENANCE_END',''))
+           now=wall()
+           rem=calculate(w,now)
+           if not rem:
+            log('NWP release gate: no active valid window; continuing normally',flush=True)
+            return 0
+           deadline=mono()+rem
+           log(f'NWP model jobs are waiting until at most {w[1]:{FMT}}',flush=True)
+           while True:
+            seconds=min(calculate(w,wall()),deadline-mono())
+            if seconds<=0:break
+            sleep(min(5,seconds))
+           log('NWP release gate: continuing model jobs automatically',flush=True)
+           return rem
+          if __name__=='__main__':gate(os.environ)
+          PY_GATE
+
+  # APPI publication approved 2026-12-23; set METSTAT_APPI_ENABLED=0 to stop only this job.
+  appi:
+    needs: [maintenance_gate]
+    if: ${{ github.ref == 'refs/heads/main' && always() && !cancelled() && (needs.maintenance_gate.result == 'success' || needs.maintenance_gate.result == 'skipped') && vars.METSTAT_APPI_ENABLED != '0' }}
+    name: ECMWF-only APPI (bounded)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      METSTAT_APPI_ENABLED: "1"
+      METSTAT_APPI_RELEASE_APPROVED: "1"
+      MX_HOST: ${{ secrets.MX_HOST }}
+      MX_KEY: ${{ secrets.MX_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install existing NWP dependencies
+        run: pip install -r requirements.txt
+      - name: Build and publish APPI only for exact current ready IFS run
+        run: python appi/ci_runner.py --scratch "$RUNNER_TEMP/appi/source" --out "$RUNNER_TEMP/appi/output" --static appi/static --publish
