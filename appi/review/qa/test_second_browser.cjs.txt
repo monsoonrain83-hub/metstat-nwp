@@ -1,0 +1,98 @@
+/* Actual Chromium fixture: exact integrated MSAPPI closure from new content-addressed
+ * asset, real old and new cached diagnostics, all requests intercepted locally. */
+const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),zlib=require('node:zlib'),assert=require('node:assert/strict'),{execFileSync}=require('node:child_process');
+const D=__dirname,root=path.dirname(D),receipt=JSON.parse(fs.readFileSync(path.join(D,'receipt.json'))),src=fs.readFileSync(path.join(D,receipt.candidate_js),'utf8');
+const a=src.indexOf('const MSAPPI=(()=>{'),b=src.indexOf('async function ms82FetchManifest',a);
+assert(a>=0&&b>a);const bridge=src.slice(a,b);
+const sha=b=>crypto.createHash('sha256').update(b).digest('hex'),legacyZip=path.join(root,'appi_candidate/appi_transfer_fixture.zip');
+const oldCat=JSON.parse(execFileSync('unzip',['-p',legacyZip,'catalog.json']));
+const currentRoot=path.join(root,'appi_scope_025_candidate/actual12_scope025/stage'),priorRoot=path.join(root,'appi_receipt_fix_candidate/live12_out/stage');
+const currentCat=JSON.parse(fs.readFileSync(path.join(currentRoot,'data/appi/catalog.json'))),priorCat=JSON.parse(fs.readFileSync(path.join(priorRoot,'data/appi/catalog.json')));
+const bytes=new Map(),reference=new Map(),delayed=new Map(),hits=new Map(),project=r=>({...r,m:'ecmwf',sourceModel:r.m});
+for(const r of oldCat.items)for(const d of Object.values(r.appi.diagnostic_assets)){if(!bytes.has('/online/'+d.url)){const x=execFileSync('unzip',['-p',legacyZip,d.url],{maxBuffer:15000000});bytes.set('/online/'+d.url,x);reference.set(d.url,JSON.parse(x));}}
+for(const r of currentCat.items)for(const [name,d] of Object.entries(r.appi.diagnostic_assets)){if(!bytes.has('/online/'+d.url)){bytes.set('/online/'+d.url,fs.readFileSync(path.join(currentRoot,d.url)));const old=priorCat.items.find(x=>x.m==='ecmwf').appi.diagnostic_assets[name];reference.set(d.url,JSON.parse(fs.readFileSync(path.join(priorRoot,old.url))));}}
+function gzipDescriptor(d){
+ const raw=fs.readFileSync(path.join(priorRoot,d.url)),q=JSON.parse(raw),compressed=structuredClone(q);
+ for(const f of Object.values(compressed.fields)){const b=Buffer.from(f.base64,'base64'),g=zlib.gzipSync(b);if(g.length<b.length){f.base64=g.toString('base64');f.codec='gzip'}}
+ const b=Buffer.from(JSON.stringify(compressed)),h=sha(b),url='data/appi/diagnostics/diagnostics-browser-native-'+d.source.toLowerCase()+'-'+String(d.resolution).replace('.','p')+'-'+h.slice(0,12)+'.json';
+ bytes.set('/online/'+url,b);reference.set(url,q);return {...d,url,sha256:h,bytes:b.length};
+}
+const prior9=structuredClone(priorCat.items.find(r=>r.m==='ecmwf9'&&r.r==='iran'&&r.p==='appipm24'&&r.s===48));
+prior9.appi.diagnostic_assets=Object.fromEntries(Object.entries(prior9.appi.diagnostic_assets).map(([k,v])=>[k,gzipDescriptor(v)]));
+function expected(table,lat,lon,day){
+ const dx=table.lon[1]-table.lon[0],dy=table.lat[1]-table.lat[0],i=Math.floor((lat-table.lat[0])/dy+.5+1e-9),j=Math.floor((lon-table.lon[0])/dx+.5+1e-9),cols=table.lon.length,rows=table.lat.length;
+ const values={};for(const [k,f]of Object.entries(table.fields)){const t=f.shape.length===2?0:day,buf=Buffer.from(f.base64,'base64'),off=(t*rows*cols+i*cols+j)*f.bytes_per_value;const n=f.bytes_per_value===2?buf.readInt16LE(off):buf.readInt32LE(off);values[k]=n===f.sentinel?null:n/f.scale;}return values
+}
+function mutated(r,kind){
+ const q=structuredClone(r),d=q.appi.diagnostic_assets.cams,t=structuredClone(reference.get(d.url));
+ if(kind==='bomb'){const f=t.fields.pm25;const raw=Buffer.alloc(f.shape.reduce((a,b)=>a*b,1)*f.bytes_per_value+1000000);f.codec='gzip';f.base64=zlib.gzipSync(raw).toString('base64');}
+ else if(kind==='short'){const f=t.fields.pm25;f.codec='gzip';f.base64=zlib.gzipSync(Buffer.alloc(32)).toString('base64');}
+ else if(kind==='codec')t.fields.pm25.codec='unknown';
+ else if(kind==='shape')t.fields.pm25.shape=[3,999,999];
+ const raw=Buffer.from(JSON.stringify(t)),h=sha(raw),hash=kind==='sha'?'f'.repeat(64):h,url='data/appi/diagnostics/diagnostics-'+kind+'-'+hash.slice(0,12)+'.json';bytes.set('/online/'+url,raw);
+ q.appi.diagnostic_assets.cams={...d,url,sha256:hash,bytes:raw.length};return project(q)
+}
+(async()=>{
+ const browser=await chromium.launch({executablePath:path.join(root,'ava_import_fullbuild_20261224/tools/chromium'),headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--disable-gpu','--disable-software-rasterizer','--no-zygote','--single-process','--disable-features=Vulkan'],ignoreDefaultArgs:['--enable-unsafe-swiftshader']});
+ const ctx=await browser.newContext();await ctx.route('**/*',async route=>{const u=new URL(route.request().url());if(u.origin!=='https://metstat.test')return route.abort();if(u.pathname==='/')return route.fulfill({status:200,contentType:'text/html',body:'<!doctype html><html><body><div id="tip"></div></body></html>'});if(bytes.has(u.pathname)){hits.set(u.pathname,(hits.get(u.pathname)||0)+1);if(delayed.has(u.pathname))await new Promise(ok=>setTimeout(ok,delayed.get(u.pathname)));try{return await route.fulfill({status:200,contentType:'application/json',body:bytes.get(u.pathname)})}catch{return}};return route.fulfill({status:404,body:'not found'});});
+ const page=await ctx.newPage();await page.goto('https://metstat.test/');assert(await page.evaluate(()=>isSecureContext&&!!crypto.subtle&&typeof DecompressionStream==='function'));
+ // This is the exact candidate APPI closure, with only a test export assignment.
+ const debugBridge=bridge.replace('diagnostic:appiDiagnostic,inspect:appiDiagInspect','diagnostic:appiDiagnostic,inspect:appiDiagInspect,load:appiDiagLoad,stats:()=>({entries:appiDiagCache.size,decoded:appiDiagBudget(),pending:appiDiagPending})');assert.notEqual(debugBridge,bridge);await page.addScriptTag({content:debugBridge+';window.__appi=MSAPPI;'});
+ const selected=[
+  oldCat.items.find(r=>r.m==='ecmwf'&&r.r==='iran'&&r.p==='appipm24'&&r.s===24),
+  oldCat.items.find(r=>r.m==='ecmwf9'&&r.r==='iran'&&r.p==='appipm24'&&r.s===24),
+  currentCat.items.find(r=>r.m==='ecmwf'&&r.r==='iran'&&r.p==='appipm24'&&r.s===24),
+  currentCat.items.find(r=>r.m==='ecmwf'&&r.r==='eu'&&r.p==='appidust24'&&r.s===72),
+  prior9
+ ];
+ for(const r of selected){
+  const lon=53,lat=29,day=r.s/24-1,got=await page.evaluate(async ({row,lon,lat})=>window.__appi.diagnostic(row,lon,lat),{row:project(r),lon,lat});
+  const descriptors=r.appi.diagnostic_assets,wd=r.m==='ecmwf9'?descriptors.iran:descriptors.wide;
+  assert.deepEqual(got.composition.values,expected(reference.get(descriptors.cams.url),lat,lon,day));assert.deepEqual(got.weather.values,expected(reference.get(wd.url),lat,lon,day));assert.equal(got.weather.point.resolution,r.m==='ecmwf9'?.1:.25);assert.equal(got.composition.point.resolution,.4);console.log('actual browser exact native values:',r.m,r.run,r.r,r.s,wd.url);
+ }
+ // 72h product is persistence, not a mislabeled daily weather frame.
+ const pers=currentCat.items.find(r=>r.r==='iran'&&r.p==='appiper72');
+ const p=await page.evaluate(row=>window.__appi.diagnostic(row,53,29),project(pers));assert.equal(p.windowHours,72);assert.equal(p.weather,null);assert(Number.isFinite(p.composition.values.pm_streak)||p.composition.values.pm_streak===null);
+ // Browser tooltip is native diagnostics only, and stale/removed node does not update.
+ const row=project(selected[2]);await page.evaluate(r=>window.__appi.inspect(r,53,29,document.querySelector('#tip'),'en',()=>true),row);
+ await page.waitForFunction(()=>document.querySelector('#tip').textContent.includes('IFS 0.25°'));const text=await page.locator('#tip').textContent();assert(text.includes('CAMS 0.4°')&&text.includes('Dust:')&&text.includes('WHO ratio:'));assert(!text.includes('IFS 0.1°'));
+ await page.evaluate(r=>{const box=document.querySelector('#tip');window.__appi.inspect(r,53,29,box,'fa',()=>true);box.replaceChildren()},row);await page.waitForTimeout(50);assert.equal(await page.locator('#tip').textContent(),'');
+ for(const k of ['bomb','short','codec','shape','sha']){
+  const bad=mutated(selected[2],k);const result=await page.evaluate(async row=>{try{await window.__appi.diagnostic(row,53,29);return 'ACCEPTED'}catch(e){return String(e)}},bad);assert.notEqual(result,'ACCEPTED',k);console.log('browser rejected',k,result);
+ }
+ const invalid=structuredClone(row);invalid.m='gfs';assert(await page.evaluate(async r=>{try{await window.__appi.diagnostic(r,53,29);return false}catch{return true}},invalid));
+ // Existing sidecar adapter selects only ECMWF, no APPI in GFS, old ordinary raw untouched.
+ const raw={models:{ecmwf:{run:'2026122312'},ecmwf9:{run:'2026122306'},gfs:{run:'2026122312'}},items:[{m:'gfs',p:'pacc',r:'iran',f:'ordinary.png'}],items_prev:[],params:[{id:'pacc'}],scales:{}};
+ const projected=await page.evaluate(({raw,sidecar})=>{const family=structuredClone(raw),snap=JSON.stringify(family);const out=window.__appi.project(raw,family,sidecar);return {count:out.items.length,unchanged:JSON.stringify(family)===snap,models:out.items.slice(1).map(x=>[x.sourceModel,x.sourceResolution,x.compositionResolutionDegrees])}},{raw,sidecar:currentCat});
+ assert.equal(projected.count,31);assert(projected.unchanged&&projected.models.every(x=>x[0]==='ecmwf'&&x[1]==='28 km'&&x[2]===.4));
+ // Test exact production nvIdent hook with a minimal native point stage.
+ const i=src.indexOf('function nvIdent(cx,cy){'),j=src.indexOf('/* مقدار دقیق فقط روی',i);
+ assert(i>=0&&j>i);
+ const point=src.slice(i,j);
+ await page.addScriptTag({content:`const NV={entry:null,view:{x0:50,y0:32,k:10},z:1},NVID={};const LANG='en';
+ const $=id=>document.getElementById(id),nvIdPts=()=>({pts:[{lo:53,la:29,n:'Station',cap:2}],exact:true}),nvArpegeNoDataAt=()=>false,nvArpegeNoDataNote=()=>'',nvIdClass=()=>({j:1,col:'#123456'}),nvIdText=()=> 'map class';let ordinary=0;function nvIdExact(){ordinary++};
+ ${point}\nwindow.__point=(item)=>{NV.entry={item,img:{},sc:{}};nvIdent(30,30);return ordinary};`});
+ await page.evaluate(()=>{const st=document.createElement('div');st.id='nvStage';document.body.append(st)});
+ assert.equal(await page.evaluate(r=>window.__point(r),row),0);
+ await page.waitForFunction(()=>document.querySelector('#nvIdent')?.textContent.includes('IFS 0.25°'));
+ assert.equal(await page.evaluate(()=>window.__point({m:'gfs',p:'t2m',r:'iran'})),1);
+ assert.equal(await page.locator('#nvIdent [data-ms-appi-diagnostic]').count(),0);
+ // Exercise seven unique real wide assets and strict decoded LRU budget.
+ const baseWide=currentCat.items[0].appi.diagnostic_assets.wide,body=bytes.get('/online/'+baseWide.url);
+ const unique=(n,d=baseWide,buf=body)=>{const url='data/appi/diagnostics/diagnostics-cache-'+n+'-'+d.sha256.slice(0,12)+'.json';bytes.set('/online/'+url,buf);return {...d,url}};
+ let last;
+ for(let i=0;i<7;i++){last=unique(i);const stats=await page.evaluate(async d=>{await window.__appi.load(d);return window.__appi.stats()},last);assert(stats.entries<=3&&stats.decoded<=20000000&&stats.pending===0);console.log('cache real asset',i,stats);}
+ const wrongSize={...last,bytes:last.bytes+1};assert(await page.evaluate(async d=>{try{await window.__appi.load(d);return false}catch{return true}},wrongSize));assert.equal(hits.get('/online/'+last.url),2);
+ const aa=unique('concurrent-a'),bb=unique('concurrent-b'),cc=unique('concurrent-c');
+ delayed.set('/online/'+aa.url,200);delayed.set('/online/'+bb.url,200);
+ const concurrent=await page.evaluate(async d=>{const results=await Promise.allSettled([window.__appi.load(d[0]),window.__appi.load(d[0]),window.__appi.load(d[1]),window.__appi.load(d[2])]);return {states:results.map(x=>x.status),stats:window.__appi.stats()}},[aa,bb,cc]);
+ assert.deepEqual(concurrent.states,['fulfilled','fulfilled','fulfilled','rejected']);assert.equal(hits.get('/online/'+aa.url),1);assert.equal(hits.get('/online/'+bb.url),1);assert(concurrent.stats.entries<=3&&concurrent.stats.decoded<=20000000&&concurrent.stats.pending===0);
+ const oldRow=structuredClone(row),newRow=structuredClone(row),camsD=row.appi.diagnostic_assets.cams,camsB=bytes.get('/online/'+camsD.url);
+ oldRow.appi.diagnostic_assets.cams=unique('stale-old',camsD,camsB);newRow.appi.diagnostic_assets.cams=unique('stale-new',camsD,camsB);
+ delayed.set('/online/'+oldRow.appi.diagnostic_assets.cams.url,400);
+ await page.evaluate(({oldRow,newRow})=>{const b=document.querySelector('#tip');b.replaceChildren();window.__appi.inspect(oldRow,53,29,b,'en',()=>true);b.replaceChildren();window.__appi.inspect(newRow,53,29,b,'en',()=>true)},{oldRow,newRow});
+ await page.waitForFunction(()=>document.querySelector('#tip').textContent.includes('IFS 0.25°'));assert.equal(await page.locator('#tip [data-ms-appi-diagnostic]').count(),1);
+ const endStats=await page.evaluate(()=>window.__appi.stats()); assert(endStats.entries<=3&&endStats.decoded<=20000000&&endStats.pending===0);
+ console.log('PASS seven real wide assets LRU, byte-budget/size-conflict, same-key dedup, max two distinct pending, stale inspector cancellation');
+ await browser.close();console.log('PASS actual Chromium: 5 real legacy/raw/new/gzip diagnostic cases, native .1/.25/.4 values, persistence, tooltip, stale guard, five fail-closed errors, ordinary/GFS untouched. All network intercepted.');
+})().catch(e=>{console.error(e);process.exit(1)});

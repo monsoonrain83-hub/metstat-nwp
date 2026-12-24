@@ -1,0 +1,60 @@
+import sys,io,zipfile,json,hashlib,base64,copy,stat
+from pathlib import Path
+sys.path[:0]=['appi_second_review_20261224','appi_scope_025_candidate','appi_candidate']
+from ci_runner import verify_approved_reader,approved_reader_identity,verify_scope_bundle
+from ci_plan import select
+D=Path('appi_second_review_20261224')
+r=json.loads((D/'receipt.json').read_text());html=(D/'index.html').read_bytes();asset=(D/r['candidate_js']).read_bytes()
+HOST='https://wtafkik.ir/online'
+def getter(h=html,b=asset):
+ def get(url,limit,kind):
+  assert url.startswith('https://wtafkik.ir/') and limit in (1000000,8000000);return h if kind=='index' else b
+ return get
+assert verify_approved_reader(HOST,r['candidate_js'],r['candidate_js_sha256'],getter())==r['candidate_sri']
+def reject(f):
+ try:f()
+ except (ValueError,RuntimeError,KeyError,zipfile.BadZipFile):return
+ raise AssertionError('unexpected acceptance')
+for h in ((Path('ava_nav_20261224/candidate/index.html').read_bytes()),html.replace(r['candidate_sri'].encode(),b'sha256-INVALID'),html+f'<script src="/{r["candidate_js"]}" integrity="{r["candidate_sri"]}" crossorigin="anonymous"></script>'.encode(),html.replace(b'crossorigin="anonymous"></script>',b'crossorigin="use-credentials"></script>',1)):
+ # Last mutation first script may be unrelated, so target exact candidate tag below instead.
+ if b'use-credentials' in h:continue
+ reject(lambda h=h:verify_approved_reader(HOST,r['candidate_js'],r['candidate_js_sha256'],getter(h)))
+tag=f'<script src="/{r["candidate_js"]}" integrity="{r["candidate_sri"]}" crossorigin="anonymous"></script>'.encode()
+reject(lambda:verify_approved_reader(HOST,r['candidate_js'],r['candidate_js_sha256'],getter(html.replace(tag,tag.replace(b'anonymous',b'use-credentials')))))
+reject(lambda:verify_approved_reader(HOST,r['candidate_js'],r['candidate_js_sha256'],getter(html,asset+b'x')))
+reject(lambda:approved_reader_identity(None,None))
+reject(lambda:approved_reader_identity(r['candidate_js'],'0'*64))
+reject(lambda:verify_approved_reader(HOST,r['candidate_js'],r['candidate_js_sha256'],getter(html+b'<script src="/ms_online_old_aaaaaaaaaaaaaaaa.js?cache=1"></script>')))
+# Later intentionally approved content-addressed UI variant can pass with exact explicit identity; no fixed old hash.
+alt=b'/* approved fixture */';h=hashlib.sha256(alt).hexdigest();a='ms_online_approved_'+h[:16]+'.js';path,sri=approved_reader_identity(a,h);page=f'<script src="{path}" integrity="{sri}" crossorigin="anonymous"></script>'.encode()
+assert verify_approved_reader(HOST,a,h,getter(page,alt))==sri
+print('PASS exact actual index+script SHA/SRI; stale, wrong SRI, duplicate, wrong crossorigin, wrong asset bytes, missing/wrong identity, alternate old core rejected; later explicit approval accepted')
+for model in (None,'ecmwf','ecmwf9'):
+ plan=select({'models':{'ecmwf':{'run':'2026122312'},'ecmwf9':{'run':'2026122312'}},'items':[]},model);plan['cams_cycle']='2026-12-23T00:00:00+00:00'
+ p=D/('authentic_'+(model or 'dual')+'.zip')
+ assert verify_scope_bundle(p,plan,model,codec_policy=True)==(60 if model is None else 30)
+ reject(lambda:verify_scope_bundle(p,plan,model,codec_policy=False))
+print('PASS actual dual/9-only/28-only exact producer packages with codec policy; all gzip packages refused without gate')
+# Actual old raw legacy package remains accepted with compression disabled.
+plan=select({'models':{'ecmwf':{'run':'2026122306'},'ecmwf9':{'run':'2026122306'}},'items':[]});plan['cams_cycle']='2026-12-23T00:00:00+00:00'
+assert verify_scope_bundle('appi_candidate/appi_transfer_fixture.zip',plan,None,codec_policy=False)==60
+print('PASS old legacy raw both-model archive without gzip flag')
+p=D/'authentic_ecmwf.zip';plan=select({'models':{'ecmwf':{'run':'2026122312'}},'items':[]},'ecmwf');plan['cams_cycle']='2026-12-23T00:00:00+00:00'
+with zipfile.ZipFile(p)as z:c=json.loads(z.read('catalog.json'));files={n:z.read(n)for n in z.namelist()if n!='catalog.json'}
+def mutate(extra=None,rowmut=None,mode=None):
+ d=copy.deepcopy(c)
+ if rowmut:rowmut(d)
+ a=io.BytesIO()
+ with zipfile.ZipFile(a,'w')as z:
+  z.writestr('catalog.json',json.dumps(d))
+  for n,b in files.items():
+   if mode and n==next(iter(files)):
+    i=zipfile.ZipInfo(n);i.create_system=3;i.external_attr=mode<<16;z.writestr(i,b)
+   else:z.writestr(n,b)
+  if extra:z.writestr(extra,b'bad')
+ a.seek(0);reject(lambda:verify_scope_bundle(a,plan,'ecmwf',codec_policy=True))
+for path in ('../escape','/absolute','data/appi/ecmwf/../../escape','data/appi/ecmwf\\escape','evil.php'):mutate(extra=path)
+mutate(rowmut=lambda d:d['items'][0].__setitem__('f','../escape'))
+mutate(rowmut=lambda d:d['items'][0]['appi']['diagnostic_assets']['wide'].__setitem__('url','data/appi/diagnostics/../../escape'))
+mutate(mode=stat.S_IFLNK|0o777);mutate(mode=stat.S_IFREG|0o755)
+print('PASS 9 traversal/absolute/backslash/unknown/row/descriptor/symlink/executable archive mutations rejected, no extraction')

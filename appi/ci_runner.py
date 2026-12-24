@@ -141,17 +141,74 @@ def choose_ready_source(plan, head=None):
         cam-=timedelta(hours=12)
     return None,"No CAMS cycle with verified start/end coverage within 18 hours"
 
-def verify_scope_bundle(path,plan,model=None):
+def approved_reader_identity(asset,sha256):
+ """Explicit operator-approved compatible content-addressed reader, not a hardcoded version."""
+ import re,base64
+ if not isinstance(asset,str) or not isinstance(sha256,str) or not re.fullmatch(r'[a-f0-9]{64}',sha256) or not re.fullmatch(r'ms_online_[a-z0-9_]+_[a-f0-9]{16}\.js',asset) or not asset.endswith('_'+sha256[:16]+'.js'):
+  raise ValueError('compressed APPI requires approved reader asset and exact SHA256')
+ return '/'+asset,'sha256-'+base64.b64encode(bytes.fromhex(sha256)).decode()
+
+def bounded_reader_get(url,limit,kind):
+ """Credential-free read-only GET; no redirects/retries, exact bounded bytes."""
+ import requests,time
+ deadline=time.monotonic()+30
+ with requests.get(url,timeout=(10,20),allow_redirects=False,headers={'Cache-Control':'no-cache','Pragma':'no-cache','Accept':'text/html' if kind=='index' else 'application/javascript'},stream=True)as r:
+  if r.status_code!=200:raise RuntimeError('approved reader unavailable')
+  mime=r.headers.get('Content-Type','').split(';',1)[0].strip().lower()
+  if mime not in (('text/html','application/xhtml+xml') if kind=='index' else ('text/javascript','application/javascript','application/x-javascript','text/ecmascript','application/ecmascript')):raise ValueError('approved reader content type')
+  data=bytearray()
+  for chunk in r.iter_content(chunk_size=65536):
+   if time.monotonic()>deadline:raise TimeoutError('approved reader deadline')
+   data.extend(chunk)
+   if len(data)>limit:raise ValueError('approved reader response cap')
+  return bytes(data)
+
+def verify_approved_reader(host,asset,sha256,getter=None):
+ """Must pass immediately before compressed publication; index SRI + actual asset bytes."""
+ import hashlib,re
+ from html.parser import HTMLParser
+ expected_path,expected_sri=approved_reader_identity(asset,sha256)
+ origin=checked_host(host).removesuffix('/online')
+ getter=getter or bounded_reader_get
+ class ReaderHTML(HTMLParser):
+  def __init__(self):
+   super().__init__(convert_charrefs=True);self.matches=[]
+  def handle_starttag(self,tag,attrs):
+   if tag!='script':return
+   sources=[v for k,v in attrs if k=='src']
+   if any(isinstance(v,str) and urlparse(v).path.lstrip('/').startswith('ms_online_') and '/' not in urlparse(v).path.lstrip('/') for v in sources):
+    if len({k for k,_ in attrs})!=len(attrs):raise ValueError('duplicate reader attributes')
+    self.matches.append(dict(attrs))
+ html=getter(origin+'/index.html',1_000_000,'index')
+ if not isinstance(html,bytes) or not 0<len(html)<=1_000_000:raise ValueError('approved index size')
+ parser=ReaderHTML();parser.feed(html.decode('utf-8','strict'));parser.close()
+ if len(parser.matches)!=1:raise ValueError('expected one active core reader')
+ tag=parser.matches[0]
+ if tag.get('src')!=expected_path or tag.get('integrity')!=expected_sri or tag.get('crossorigin')!='anonymous' or tag.get('type','') not in ('','text/javascript','application/javascript'):
+  raise ValueError('active index does not reference approved reader SRI')
+ raw=getter(origin+expected_path,8_000_000,'script')
+ if not isinstance(raw,bytes) or not 0<len(raw)<=8_000_000 or hashlib.sha256(raw).hexdigest()!=sha256:raise ValueError('approved reader asset SHA mismatch')
+ return expected_sri
+
+def verify_scope_bundle(path,plan,model=None,*,codec_policy=None):
  """Fail closed before upload: exact complete model(s), no extra rows or namespaces."""
  import zipfile,hashlib,re
  from datetime import datetime,timedelta
  from ci_plan import REQUIRED_MODELS,PIDS,REGIONS
  from catalog_bridge import validated_entry
  wanted=REQUIRED_MODELS if model is None else (model,)
+ if not set(wanted)<=set(REQUIRED_MODELS):raise ValueError('unsupported exact model scope')
  expected={(m,r,p,h) for m in wanted for r in REGIONS for p in PIDS for h in ([72] if p=='appiper72' else [24,48,72])}
  actual=set();references=set();diagnostic_identity={}
  with zipfile.ZipFile(path) as z:
+  # Do not extract archive paths. Only exact positively enumerated regular
+  # files are accepted; reject symlink/special-entry metadata by construction.
+  import stat
+  for info in z.infolist():
+   mode=(info.external_attr>>16)&0xFFFF
+   if info.is_dir() or (stat.S_IFMT(mode) not in (0,stat.S_IFREG)) or mode&0o111:raise ValueError('non-regular ZIP entry')
   names=z.namelist()
+  if len(names)>128 or sum(i.file_size for i in z.infolist() if i.filename!='catalog.json')>50_000_000:raise ValueError('bundle raw cap')
   if len(names)!=len(set(names)) or z.getinfo('catalog.json').file_size>2_000_000:raise ValueError('bundle shape')
   c=json.loads(z.read('catalog.json'))
   if set(c)!={'schema','items'} or c['schema']!=1 or not isinstance(c['items'],list) or len(c['items'])!=len(expected):raise ValueError('incomplete scope')
@@ -167,14 +224,23 @@ def verify_scope_bundle(path,plan,model=None):
    for name,q in assets.items():
     source,res={'cams':('CAMS',.4),'wide':('IFS',.25),'iran':('IFS',.1),'population':('WorldPop',.1)}[name]
     if q['source']!=source or q['resolution']!=res:raise ValueError('diagnostic native source')
-    if source!='WorldPop':
+    if source=='WorldPop':
+     if not isinstance(q.get('cycle'),str) or not re.fullmatch(r'20\d{2}',q['cycle']) or q.get('valid_start') is not None or q.get('valid_end') is not None:raise ValueError('static diagnostic provenance')
+    else:
      if datetime.fromisoformat(q['cycle'])!=(expected_cams if source=='CAMS' else expected_ifs) or datetime.fromisoformat(q['valid_start'])!=expected_ifs or datetime.fromisoformat(q['valid_end'])!=expected_ifs+timedelta(hours=72):raise ValueError('diagnostic exact cycle/window')
     name=q['url']
     if not re.fullmatch(r'data/appi/diagnostics/diagnostics-[a-z0-9-]+-[a-f0-9]{12}\.json',name) or not re.fullmatch(r'[a-f0-9]{64}',q['sha256']) or not name.endswith(q['sha256'][:12]+'.json'):raise ValueError('diagnostic path')
     if type(q['bytes']) is not int or not (0<q['bytes']<=8_000_000) or z.getinfo(name).file_size!=q['bytes']:raise ValueError('diagnostic cap')
     key=(q['bytes'],q['sha256'])
     if name in diagnostic_identity and diagnostic_identity[name]!=key:raise ValueError('diagnostic reference conflict')
-    if name not in diagnostic_identity and hashlib.sha256(z.read(name)).hexdigest()!=q['sha256']:raise ValueError('diagnostic integrity')
+    if name not in diagnostic_identity:
+     raw=z.read(name)
+     if hashlib.sha256(raw).hexdigest()!=q['sha256']:raise ValueError('diagnostic integrity')
+     if codec_policy is not None:
+      doc=json.loads(raw)
+      if not isinstance(doc,dict) or not isinstance(doc.get('fields'),dict) or not doc['fields'] or any(doc.get(k)!=q.get(k) for k in ('source','cycle','valid_start','valid_end','resolution')):raise ValueError('diagnostic codec manifest')
+      for field in doc['fields'].values():
+       if not isinstance(field,dict) or ('codec' in field and (field['codec']!='gzip' or not codec_policy)):raise ValueError('compressed diagnostic requires reader gate')
     diagnostic_identity[name]=key;references.add(name)
    if not 0<x['file_bytes']<=4_000_000 or z.getinfo(f).file_size!=x['file_bytes'] or hashlib.sha256(z.read(f)).hexdigest()!=x['file_sha256']:raise ValueError('raster integrity')
    references.add(f)
@@ -182,7 +248,7 @@ def verify_scope_bundle(path,plan,model=None):
  return len(actual)
 
 def main():
- q=argparse.ArgumentParser();q.add_argument('--catalog',help='local manifest for dry-run planning');q.add_argument('--scratch',default='appi_scratch');q.add_argument('--out',default='appi_out');q.add_argument('--static',default='static');q.add_argument('--plan-only',action='store_true');q.add_argument('--publish',action='store_true');q.add_argument('--model',choices=('ecmwf','ecmwf9'));q.add_argument('--compress-native',action='store_true');a=q.parse_args()
+ q=argparse.ArgumentParser();q.add_argument('--catalog',help='local manifest for dry-run planning');q.add_argument('--scratch',default='appi_scratch');q.add_argument('--out',default='appi_out');q.add_argument('--static',default='static');q.add_argument('--plan-only',action='store_true');q.add_argument('--publish',action='store_true');q.add_argument('--model',choices=('ecmwf','ecmwf9'));q.add_argument('--compress-native',action='store_true');q.add_argument('--reader-asset',default=os.getenv('METSTAT_APPI_READER_ASSET'));q.add_argument('--reader-sha256',default=os.getenv('METSTAT_APPI_READER_SHA256'));a=q.parse_args()
  if a.publish and (os.getenv('METSTAT_APPI_ENABLED')!='1' or os.getenv('METSTAT_APPI_RELEASE_APPROVED')!='1'):raise ValueError('exact release gate not enabled')
  if a.catalog and a.publish:raise ValueError('cannot publish from a local fixture catalog')
  if a.catalog:cat=json.loads(Path(a.catalog).read_text());host=None
@@ -202,10 +268,12 @@ def main():
  if p['status']=='already_complete' and a.publish and not a.plan_only:check_public_samples(host,cat,a.model);return
  if p['status']!='build' or a.plan_only:return
  if not a.publish:raise ValueError('use auto_appi.py directly to build a local scratch candidate')
+ if a.compress_native:approved_reader_identity(a.reader_asset,a.reader_sha256)
  p,reason=choose_ready_source(p)
  print(reason,flush=True)
  if p is None:
   print('APPI deferred: exact source not ready; existing sidecar preserved',flush=True);return
+ if a.compress_native:verify_approved_reader(host,a.reader_asset,a.reader_sha256)
  key=os.environ.get('MX_KEY','')
  if not key:raise ValueError('missing upload credential')
  args=[sys.executable,str(Path(__file__).with_name('auto_appi.py')),'--ifs-cycle',p['ifs_cycle'],'--cams-cycle',p['cams_cycle'],'--scratch',a.scratch,'--out',a.out,'--static',a.static]
@@ -216,7 +284,11 @@ def main():
  if latest.get('status')!='build' or latest.get('run')!=p['run'] or latest.get('expected_maps')!=p['expected_maps']:raise RuntimeError('authoritative weather run changed or package already complete')
  import requests
  out=Path(a.out)/'appi_transfer.zip'
- verify_scope_bundle(out,p,a.model)
+ verify_scope_bundle(out,p,a.model,codec_policy=a.compress_native)
+ if a.compress_native:
+  # Recheck immediately before the write: another approved UI release may
+  # have changed the index while the native source was being acquired.
+  verify_approved_reader(host,a.reader_asset,a.reader_sha256)
  # Never retry an ambiguous write; verify actual current catalog once after attempt.
  try:
   with out.open('rb')as f:r=requests.post(host+'/appi_ingest.php',files={'bundle':('appi_transfer.zip',f,'application/zip')},headers={'X-Upload-Key':key},timeout=(15,180),allow_redirects=False)

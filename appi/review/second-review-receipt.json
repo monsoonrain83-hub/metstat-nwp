@@ -1,0 +1,17 @@
+{
+  "base_js": "ms_online_world_archive_70cb721e03a06444.js",
+  "base_js_sha256": "70cb721e03a06444469d3ca8e9a58e62e6c134ac69d7bdf382b5a731dc5bfc1f",
+  "base_index_sha256": "8d917d784420308e12a47dac4df96a1dfa6b8f8fb96e1730dcd8386441d67591",
+  "candidate_js": "ms_online_world_archive_appi_native_3bf709ec48536633.js",
+  "candidate_js_sha256": "3bf709ec48536633e813634d5295a837a4901c582f33e63c3d0a6c6f9ae18945",
+  "candidate_js_bytes": 5728794,
+  "candidate_sri": "sha256-O/cJ7EhTZjPoE2NNUpWoN6SQHFgvM+Y8PQpsb5rhiUU=",
+  "candidate_index_sha256": "03b3ae7af8635897b7b2388da7598c1a22a2e3ba4d787660fc272d0cba952ab0",
+  "changes": [
+    "APPI-only native diagnostics closure and getter/inspector",
+    "APPI-only native click diagnostic attach; ordinary value hook unchanged",
+    "exact one script SRI/name in current index"
+  ],
+  "reverse_byte_equality": true,
+  "not_published": true
+}
