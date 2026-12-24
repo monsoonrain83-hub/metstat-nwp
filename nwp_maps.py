@@ -1518,7 +1518,30 @@ class Engine:
         vts = [v for v in vts if 0 <= (v - run).total_seconds() / 3600 <= hz]
         if s.sink_only and run.hour not in (0, 12): return False         # r115: مالتی‌مدل فقط ران ۰۰/۱۲
         st = s.state.get(mkey)
+        # Only the normal hosted GFS 13-km loop: avoid spending an entire
+        # old cycle reconstructing history before discovering a newer cycle.
+        gfs_loop = (mkey == 'gfs' and s.a.loop and not s.sink_only
+                    and bool(s.up.host) and not FORCE
+                    and bool(getattr(s, 't_end', None)) and bool(s.up.deadline))
+        if gfs_loop and st:
+            if run < st.run:
+                log(f'  {M["name"]}: ignoring stale discovery {rid}')
+                return False
+            if run == st.run:
+                prefix = getattr(st, 'gfs_processed_prefix', ())
+                if prefix != tuple(vts[:st.done_i + 1]):
+                    log(f'  {M["name"]} {rid}: changed processed time prefix; waiting for consistent discovery')
+                    return False
         if not st or st.run != run:
+            if gfs_loop and st and st.gfs_sync_pending:
+                # A prior exception may have left queued batches. Give that
+                # cycle its ordinary flush/sync before beginning another.
+                s.up.wait()
+                reply = s.up.call('sync', js={'model': mkey, 'run': st.run.strftime('%Y%m%d%H')})
+                if (reply or {}).get('ok') is not True:
+                    log(f'  {M["name"]}: pending sync not acknowledged before new run')
+                    return False
+                st.gfs_sync_pending = False
             srcs = {'main': S}
             if M.get('hires'):
                 srcs['hires'] = s.src(M['hires'])
@@ -1528,22 +1551,41 @@ class Engine:
                     if rhi and rhi[0]['reference_time'][:13] == meta['reference_time'][:13]:
                         srcs['hires'] = high
             if M.get('upper'): srcs['upper'] = s.src(M['upper'])
-            st = s.state[mkey] = RunState(mkey, run, srcs)
+            st = RunState(mkey, run, srcs)
+            if not gfs_loop: s.state[mkey] = st
             r = {} if s.sink_only else s.up.call('begin', js={'model': mkey, 'run': rid, 'name': M['name'], 'label': M['label'],
                                        'info': dict(tclass='daily', res=M.get('res', ''), cyc=M.get('cyc', ''), prov=M['prov']),
                                        'cats': [dict(id=i, fa=fa, o=o) for i, fa, o in CATS], 'scales': scales_payload(),
                                        'params': {k: dict(fa=v['fa'], unit=v['unit'], cat=v['cat'], o=v['ord'], sc=(v.get('me') or {}).get('sc', v['sc']),
                                                           mu=(v.get('me') or {}).get('unit', v['unit']), alt=v.get('alt', ''), me=int(bool(v.get('me_only'))), ln=int(bool(v.get('cont') or v.get('barbs') or v.get('ln'))))
                                                   for k, v in PARAMS.items() if mkey in v['models']}})
+            if gfs_loop:
+                # The host may already be on a newer cycle. Do not advance
+                # the local state unless begin acknowledges this exact run.
+                if r.get('run') != rid or not isinstance(r.get('have'), list):
+                    log(f'  {M["name"]} {rid}: begin not acknowledged; waiting')
+                    return False
+                st.gfs_processed_prefix = ()
+                st.gfs_sync_pending = False
+                s.state[mkey] = st
             st.have = set(r.get('have', []))
             if FORCE and (mkey, rid) not in FORCED:                    # r58: بازسازی اجباری فقط یک‌بار برای هر (مدل، ران)؛ بدون آن نقشه‌های موجود روی هاست دوباره ساخته نمی‌شوند
                 FORCED.add((mkey, rid)); log(f'  ⟳ بازسازی اجباری: {len(st.have)} نقشهٔ موجود دوباره ساخته و جایگزین می‌شود'); st.have = set()
             log(f'▶ {M["name"]} اجرای {rid}: {len(vts)} گام زمانی، {len(st.have)} نقشه از قبل روی هاست')
         made = 0; t0 = time.time()
+        quantum_start = time.monotonic()
+        start_done = st.done_i
+        yielded = False
         for i, vt in enumerate(vts):
             if i <= st.done_i: continue
             if s.a.max_steps and i >= s.a.max_steps: break
             if getattr(s, 't_end', None) and time.time() > s.t_end: break      # r112: tick می‌تواند ساعت‌ها بدون بررسی سقف زمان بماند
+            # Yield only between completed steps, never during science or upload.
+            # At least one step must advance to avoid a busy rediscovery loop.
+            if (gfs_loop and st.done_i > start_done and time.monotonic() - quantum_start >= 180
+                    and (datetime.now(UTC) - run).total_seconds() >= 6 * 3600):
+                yielded = True
+                break
             if not S.exists(run, vt):                           # هنوز منتشر نشده؛ دور بعد
                 if not hasattr(st, 'wlog'): st.wlog = set()
                 if i not in st.wlog and i == st.done_i + 1: st.wlog.add(i); log(f'  ⏳ {M["name"]} {rid}: گام {vt:%Y%m%d%H} هنوز روی data_spatial نیست ({S.tpath(run, vt)[-60:]})؛ دور بعد دوباره بررسی می‌شود')
@@ -1561,14 +1603,32 @@ class Engine:
                     if not hasattr(st, 'badf'): st.badf = {}
                     n_, t_ = st.badf.get(i, (0, time.time())); st.badf[i] = (n_ + 1, t_)
                     if n_ + 1 >= 3 and time.time() - t_ > 900:        # r112: گامی که ≥ ۱۵ دقیقه و ≥ ۳ بار ناخواندنی بماند رد می‌شود؛ قبلاً کل مدل برای همیشه روی همین گام می‌ماند (ECMWF 9km روی گام ۰ → صفر نقشه، و مدل‌های بعدی هم هیچ‌وقت به آخرین فریم نمی‌رسیدند)
-                        log(f'  ⏭ {M["name"]} {vt:%Y%m%d%H}: فایل پس از {n_ + 1} تلاش هنوز خراب/ناقص است ({m_[:80]}); این گام رد شد و ادامه داده می‌شود'); st.done_i = i; continue
+                        log(f'  ⏭ {M["name"]} {vt:%Y%m%d%H}: فایل پس از {n_ + 1} تلاش هنوز خراب/ناقص است ({m_[:80]}); این گام رد شد و ادامه داده می‌شود'); st.done_i = i
+                        if gfs_loop: st.gfs_processed_prefix = tuple(vts[:i + 1])
+                        continue
                     log(f'  ⏳ {M["name"]} {vt:%Y%m%d%H}: فایل هنوز کامل نشده ({m_[:80]})؛ دور بعد دوباره تلاش می‌شود (تلاش {n_ + 1})'); break
                 traceback.print_exc(); log(f'  ✗ {M["name"]} {vt:%Y%m%d%H}: {e}'); break
             st.done_i = i; st.prev_vt = vt
+            if gfs_loop:
+                # Commit the prefix before any subsequently throwing callback.
+                st.gfs_processed_prefix = tuple(vts[:i + 1])
+                if made: st.gfs_sync_pending = True
             if s.mm: s.mm.progress(mkey, run, vt)
         s.up.wait()
-        if made and not s.sink_only: s.up.call('sync', js={'model': mkey, 'run': rid})
+        if gfs_loop:
+            if st.gfs_sync_pending:
+                sync_reply = s.up.call('sync', js={'model': mkey, 'run': rid})
+                if (sync_reply or {}).get('ok') is not True:
+                    log(f'  {M["name"]} {rid}: sync not acknowledged; normal backoff')
+                    return False
+                st.gfs_sync_pending = False
+        elif made and not s.sink_only: s.up.call('sync', js={'model': mkey, 'run': rid})
         if made: log(f'■ {M["name"]} {rid}: +{made} نقشه ({time.time() - t0:.0f} ثانیه)')
+        if yielded:
+            # Preserve existing history and upload order; rediscover immediately
+            # even when all processed products were already on the host.
+            log(f'  {M["name"]} {rid}: bounded history pass; rediscovering newest run')
+            return True
         complete = st.done_i >= len(vts) - 1 and meta.get('completed', True)
         if complete and not getattr(st, 'ended', False) and not s.sink_only:
             if not vts:
