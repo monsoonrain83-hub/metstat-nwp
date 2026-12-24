@@ -64,7 +64,7 @@ def choose_ready_source(plan, head=None):
     """
     from datetime import datetime,timedelta
     from urllib.request import Request,urlopen
-    from urllib.error import HTTPError
+    from urllib.error import HTTPError,URLError
     from source_plan import source_plan
     if head is None:
         def head(url):
@@ -73,22 +73,37 @@ def choose_ready_source(plan, head=None):
             except HTTPError as exc:
                 if exc.code==404:return 404
                 raise
+    def checked_head(url):
+        """Only transport failures are deferred; coding/validation errors still surface."""
+        try:
+            return head(url), None
+        except HTTPError as exc:
+            return exc.code, None
+        except (TimeoutError, URLError) as exc:
+            return None, type(exc).__name__
+
     nominal=plan["cams_cycle"]
     for res in (.1,.25):
         src=source_plan(plan["ifs_cycle"],nominal,res,duration=72)
         for end in (src["ifs_index_plan"][0],src["ifs_index_plan"][-1]):
             for name in ("index","pl_index","sfc_index"):
-                if name in end and head(end[name])!=200:return None,"IFS native source not ready: "+end[name]
+                if name not in end:continue
+                code,error=checked_head(end[name])
+                if code==404:return None,"IFS native source not ready: "+end[name]
+                if code!=200:return None,f"IFS native source status unverified ({error or code}): "+end[name]
     init=datetime.fromisoformat(plan["ifs_cycle"]);cam=datetime.fromisoformat(nominal)
     while (init-cam).total_seconds()<=18*3600:
         cycle=cam.isoformat()
         src=source_plan(plan["ifs_cycle"],cycle,.1,duration=72)
         urls=src["cams_object_plan"]
-        codes=[head(urls[0]),head(urls[-1])]
+        codes=[]
+        for url in (urls[0],urls[-1]):
+            code,error=checked_head(url)
+            if code not in (200,404):
+                return None,f"CAMS source status unverified ({error or code}): "+url
+            codes.append(code)
         if codes==[200,200]:
             return {**plan,"cams_cycle":cycle},"CAMS native cycle ready: "+cycle
-        if any(code not in (200,404) for code in codes):
-            return None,"CAMS source status unverified"
         cam-=timedelta(hours=12)
     return None,"No CAMS cycle with verified start/end coverage within 18 hours"
 

@@ -15,8 +15,11 @@ WEATHER_FIELDS=('10u','10v','100u','100v','u','v','tp','sp')
 def verify_weather_receipts(receipts,cycle,res,leads):
  d=parse(cycle);actual={}
  for r in receipts:
-  k=r.get('param',r.get('key'));h=int(r['lead']);md=r['decoded_meta']
+  k=r.get('param',r.get('key'));h=int(r['lead'])
   if k not in WEATHER_FIELDS or h not in leads:continue
+  # Generic acquisition emits metadata; retained legacy receipts use decoded_meta.
+  md=r.get('metadata',r.get('decoded_meta'))
+  if not isinstance(md,dict) or ('metadata' in r and 'decoded_meta' in r and r['metadata']!=r['decoded_meta']):raise ValueError('invalid or conflicting decoded field metadata')
   if (h,k) in actual:raise ValueError('duplicate field')
   if md['dataDate']!=int(d.strftime('%Y%m%d')) or md['dataTime']!=int(d.strftime('%H%M')) or md['endStep']!=h or md['iDirectionIncrementInDegrees']!=res or md['jDirectionIncrementInDegrees']!=res:raise ValueError('wrong metadata')
   if md['shortName']!=k or not re.fullmatch('[a-f0-9]{64}',r['sha256']):raise ValueError('field receipt')
