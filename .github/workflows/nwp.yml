@@ -98,6 +98,14 @@ jobs:
         continue-on-error: true
         run: python nwp_maps.py --host "${{ secrets.MX_HOST }}" --key "${{ secrets.MX_KEY }}" --probe --models ${{ matrix.m }}
       - name: maps
+        # DEM150 initial canary: corrected t2m, ECMWF28/Fars only; first fresh acknowledged cycle from 2026122518.
+        # Existing legacy frames and ambiguous begin/resume markers fail closed. No forced regeneration.
+        env:
+          METSTAT_DEM150_TEMP_MODELS: ${{ matrix.m == 'ecmwf' && 'ecmwf' || '' }}
+          METSTAT_DEM150_TEMP_PRODUCTS: "t2m"
+          METSTAT_DEM150_REGIONS: "fars"
+          METSTAT_DEM150_TEMP_RUN_FROM: "2026122518"
+          METSTAT_DEM150_RAIN_MODELS: ""
         # r190: خودترمیم — اگر پروسس بمیرد/هاست موقتاً قطع شود، بعد از ۲ دقیقه با زمان باقی‌ماندهٔ بودجه دوباره بالا می‌آید (قبلاً job تا ۶ ساعت بعد مرده می‌ماند)
         run: |
           END=$((SECONDS+19800))   # بودجهٔ ۳۳۰ دقیقه؛ سقف job = ۳۵۸

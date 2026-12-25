@@ -57,6 +57,7 @@ def remap(region,iran,pxd):
  except Exception:return None
 def active(st,region,kind,product=None):
  if kind=='temp':
+  if getattr(st,'_dem150_canary_allowed',True) is False:return False
   if product not in TEMP_PRODUCTS:return False
   if TEMP_RUN_FROM and (run_id(TEMP_RUN_FROM) is None or run_id(getattr(st,'run',None)) is None or run_id(st.run)<TEMP_RUN_FROM):return False
  allowed=TEMP_MODELS if kind=='temp' else RAIN_MODELS if kind=='rain' else frozenset()
@@ -90,3 +91,65 @@ def rainfall(legacy,zm,region,dx,ceil,dzmax,chi,fmin,fmax):
  n=max(1,int(round(dx*abs(region.geo[1]))))
  F=(F/np.maximum(uniform_filter(F,n),1e-3)).astype(np.float32)
  return np.where(mask&np.isfinite(zm)&np.isfinite(F),F,legacy).astype(np.float32)
+
+CANARY_MARK='dem150-canary-v1'
+TARGET_RE=re.compile(r'fars/t2m_([0-9]{10})\.png')
+
+def approved_png_marker(raw,rid,valid):
+ # Bounded magic, dimension and exact machine marker. Never decode arbitrary sizes.
+ import io,json
+ from PIL import Image
+ if not isinstance(raw,bytes) or not 8<len(raw)<=2_000_000 or raw[:8]!=b'\x89PNG\r\n\x1a\n':return False
+ try:
+  with Image.open(io.BytesIO(raw)) as im:
+   if im.format!='PNG' or im.size!=(760,760):return False
+   pix=np.asarray(im.convert('RGB'))[-2:].reshape(-1,3)
+  lookup={(16*k+8,0x3c,(16*k+8)^0xa5):k for k in range(16)}
+  vals=[lookup.get(tuple(k),-1) for k in pix]
+  def decode(n):
+   if 2*n>len(vals) or any(x<0 for x in vals[:2*n]):raise ValueError('marker')
+   return bytes((vals[i]<<4)|vals[i+1] for i in range(0,2*n,2))
+  h=decode(5)
+  if h[:3]!=b'MS2':return False
+  sz=int.from_bytes(h[3:5],'big')
+  if sz<2 or sz>755:return False
+  v=json.loads(decode(5+sz)[5:])
+  return isinstance(v,dict) and v.get('r')==rid and v.get('t')==valid and v.get('m')=='ECMWF 28km' and v.get('p')=='t2m' and v.get('g')=='fars' and v.get('dg')==CANARY_MARK and v.get('dv') in (None,'dem150-v1')
+ except Exception:return False
+
+def fetch_canary_png(url):
+ import requests
+ with requests.get(url,timeout=(5,12),allow_redirects=False,headers={'Cache-Control':'no-cache','Accept':'image/png'},stream=True) as r:
+  if r.status_code!=200 or r.headers.get('Content-Type','').split(';')[0].lower()!='image/png':raise ValueError('candidate proof unavailable')
+  chunks=bytearray()
+  for x in r.iter_content(65536):
+   chunks.extend(x)
+   if len(chunks)>2_000_000:raise ValueError('candidate proof over cap')
+  return bytes(chunks)
+
+def admit_hosted(st,region,host,reply,force,log,getter=None):
+ """Admit the first narrow future cycle only on exact begin acknowledgement.
+ A resumed candidate is recognized by both endpoint markers. No forced regeneration.
+ All preexisting legacy targets and ambiguous replies stay legacy, without changing publication.
+ """
+ rid=run_id(getattr(st,'run',None))
+ if force or not rid or not TEMP_RUN_FROM or run_id(TEMP_RUN_FROM) is None or rid<TEMP_RUN_FROM:return False
+ if st.model!='ecmwf' or region is None or region.key!='fars' or not active(st,region,'temp','t2m'):return False
+ if host!='https://wtafkik.ir/online' or not isinstance(reply,dict) or reply.get('run')!=rid or not isinstance(reply.get('have'),list):return False
+ have=reply['have']
+ if len(have)>100_000 or any(not isinstance(v,str) for v in have):return False
+ if any(v.startswith('fars/t2m_') and not TARGET_RE.fullmatch(v) for v in have):return False
+ frames=sorted(set(v for v in have if TARGET_RE.fullmatch(v)))
+ if not frames:
+  log(f'DEM150 {rid} fars: admitted fresh corrected t2m cycle')
+  return True
+ getter=getter or fetch_canary_png
+ try:
+  for f in dict.fromkeys((frames[0],frames[-1])):
+   v=TARGET_RE.fullmatch(f).group(1)
+   if run_id(v) is None or v<rid or not approved_png_marker(getter(f'{host}/data/nwp/ecmwf/{rid}/{f}'),rid,v):raise ValueError('legacy or mixed frame')
+  log(f'DEM150 {rid} fars: resumed marked corrected t2m cycle')
+  return True
+ except Exception:
+  log(f'DEM150 {rid} fars: existing or ambiguous t2m frames; legacy cycle')
+  return False
