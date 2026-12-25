@@ -1573,6 +1573,8 @@ class Engine:
                 st.gfs_sync_pending = False
                 s.state[mkey] = st
             st.have = set(r.get('have', []))
+            if s.up.host:
+                st._dem150_canary_allowed = 't2m' in PARAMS and in_shard('t2m') and dem150.admit_hosted(st, s.regions.get('fars'), s.up.host, r, FORCE or s.sink_only, log)
             if FORCE and (mkey, rid) not in FORCED:                    # r58: بازسازی اجباری فقط یک‌بار برای هر (مدل، ران)؛ بدون آن نقشه‌های موجود روی هاست دوباره ساخته نمی‌شوند
                 FORCED.add((mkey, rid)); log(f'  ⟳ بازسازی اجباری: {len(st.have)} نقشهٔ موجود دوباره ساخته و جایگزین می‌شود'); st.have = set()
             log(f'▶ {M["name"]} اجرای {rid}: {len(vts)} گام زمانی، {len(st.have)} نقشه از قبل روی هاست')
@@ -1764,6 +1766,7 @@ class Engine:
                 mk = dict(v=1, p=pid, m=M['name'], r=f'{run:%Y%m%d%H}', t=f'{vt:%Y%m%d%H}', g=rk, h=P.get('h', 0) if P['kind'] == 'win' else (24 * P.get('win_d', 1) if P['kind'] == 'day' else 0),
                           s=P['sc'], u=P['unit'], n=P['fa'], e=edges_txt(sc['edges']))
                 if P.get('wv'): mk['wv'] = P['wv']
+                if pid == 't2m' and getattr(R, '_dem150_admitted', False): mk['dg'] = dem150.CANARY_MARK
                 if pid == 't2m' and getattr(R, '_dem150_used', False): mk['dv'] = 'dem150-v1'
                 title = P['en']
                 if P['kind'] == 'win' and P['h'] == 0: title += f', {lead}h'
@@ -2007,6 +2010,7 @@ class Engine:
 
     def make(s, P, pid, st, D, R, vt, lead, dt_h):
         R._dem150_used = False
+        R._dem150_admitted = pid == 't2m' and getattr(st, '_dem150_canary_allowed', False) and dem150.active(st, R, 'temp', pid)
         mkey = st.model; d = D.get('main', {}); src = st.srcs['main']
         I = lambda a, order=1: R.interp(src, a, order)
         if R.key == 'me' and pid.startswith('tanom'):                    # اقلیم ایستگاهی فقط روی کادر ایران تعریف است
