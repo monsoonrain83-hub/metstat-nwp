@@ -3,6 +3,8 @@ Data planning and exact cycle/cadence/field validation only. No publisher calls.
 from pathlib import Path
 import json,hashlib,numpy as np
 from urllib.request import Request,urlopen
+from urllib.error import URLError
+from http.client import RemoteDisconnected
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event,Lock
 import os,tempfile,errno
@@ -89,9 +91,26 @@ def _validate_repair(r,b,resolution):
   else:valid=md['units'] in {'sp':('Pa',),'t':('K',),'2t':('K',),'2d':('K',),'msl':('Pa',),'vsw':('m**3 m**-3',),'sd':('m of water equivalent',),'lsm':('(0 - 1)',),'gh':('gpm','m'),'z':('m**2 s**-2',)}[n]
   if not valid or ec.codes_get_values(g).size!=nx*ny:raise ValueError('replacement GRIB units/value shape')
  finally:ec.codes_release(g)
+_RANGE_RETRY_BACKOFF=2
+_RANGE_RETRY_TIMEOUT=15
 def _fetch_groups(groups,allow_network,workers,validate_repair=None):
- # A group is one independent lead. At most two requests in flight; never retry.
- stop=Event();repair_lock=Lock()
+ # One independent lead per group, at most two requests in flight. A single
+ # retry token per acquisition covers only a pre-header disconnect.
+ stop=Event();repair_lock=Lock();retry_lock=Lock();retry_used=False
+ def open_range(url,offset,end,lead,key):
+  nonlocal retry_used
+  req=Request(url,headers={'Range':f'bytes={offset}-{end}'})
+  try:return urlopen(req,timeout=40)
+  except (RemoteDisconnected,URLError) as exc:
+   # Do not retry HTTP statuses, generic timeout, or any response/body error.
+   if not isinstance(exc,RemoteDisconnected) and not isinstance(exc.reason,RemoteDisconnected):raise
+   with retry_lock:
+    if retry_used or stop.is_set():raise
+    retry_used=True
+   print(f'IFS Range pre-header disconnect: lead={lead} field={key} bytes={offset}-{end}; one bounded retry',flush=True)
+   if stop.wait(_RANGE_RETRY_BACKOFF):raise
+   # Only the same immutable URL and exact byte range, never another mirror.
+   return urlopen(Request(url,headers={'Range':f'bytes={offset}-{end}'}),timeout=_RANGE_RETRY_TIMEOUT)
  def fetch(group):
   try:
    for r,url,key,offset,size,p in group[1]:
@@ -105,7 +124,7 @@ def _fetch_groups(groups,allow_network,workers,validate_repair=None):
      else:continue
     if not allow_network:raise ValueError('GRIB unavailable')
     end=offset+size-1
-    with urlopen(Request(url,headers={'Range':f'bytes={offset}-{end}'}),timeout=40) as f:
+    with open_range(url,offset,end,group[0],key) as f:
      if f.status!=206 or not f.headers.get('Content-Range','').startswith(f'bytes {offset}-{end}/'):raise ValueError('range response mismatch')
      b=f.read(size+1)
     _check_message(b,size)
