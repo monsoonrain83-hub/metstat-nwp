@@ -1970,9 +1970,9 @@ class Engine:
         zd = np.where(np.isnan(R.dem), zm, R.dem)
         return zm, zd, (np.where(np.isnan(R.dem), 0, 1) if full else R.taper), src
 
-    def precip_factor(s, st, R):
+    def precip_factor(s, st, R, allow_dem150=False):
         """ضریب اصلاح ارتفاعی بارش/برف: F=(1+χΔz)/(1−χΔz) با ارتفاع‌های محدود‌شده به سقف؛ بر هر سلول مدل نرمال می‌شود تا مجموع بارش سلول حفظ شود."""
-        use150 = dem150.active(st, R, "rain")
+        use150 = allow_dem150 and dem150.active(st, R, "rain") and st.model == "ecmwf" and R.key == "fars" and set(st.srcs) == {"main"}
         src = st.srcs['main']
         if use150:
             hs = src.hsurf()
@@ -1983,7 +1983,7 @@ class Engine:
                 w = R.taper
                 key = None
             else:
-                key = dem150.signature(st,R,src,hs,(PREC_CEIL,PREC_DZMAX,PREC_CHI,PREC_FMIN,PREC_FMAX))
+                key = dem150.signature(st,R,src,hs,(PREC_CEIL,PREC_DZMAX,PREC_CHI,PREC_FMIN,PREC_FMAX,src.dx,src.dy,src.lo0,src.la0,src.nx,src.ny,src.i0,src.j0,src.i1,src.j1,"static_donor_projection_v1"))
                 cache = getattr(R, '_dem150_pf_cache', {})
                 hit = cache.get(st.model)
                 if hit is not None and hit[0] == key: return hit[1]
@@ -2001,7 +2001,8 @@ class Engine:
         F = (F / np.maximum(uniform_filter(F, n), 1e-3)).astype(np.float32)
         if use150:
             if key is not None:
-                F = dem150.rainfall(F, zm, R, src.dx, PREC_CEIL, PREC_DZMAX, PREC_CHI, PREC_FMIN, PREC_FMAX)
+                initial = dem150.rainfall(F, zm, R, src.dx, PREC_CEIL, PREC_DZMAX, PREC_CHI, PREC_FMIN, PREC_FMAX)
+                F = dem150.project_rain(F, initial, R, src, log)
                 # Limit to one latest per model per region, avoids accumulating cyclic huge arrays.
                 cache[st.model] = (key, F)
                 R._dem150_pf_cache = cache
@@ -2031,7 +2032,22 @@ class Engine:
                             _a = R.interp(st.srcs[_nm], s.acc(st, _nm, P['var'], vt, P['h'])); _srcv[_nm] = float(_a[_j])
                     log(f'  [کرمان] {mkey} +{lead}h پنجره {P["h"]}h: منابع {_srcv} | پس از ترکیب {float(f[_j]):.1f} mm | ضریب ارتفاعی {float(_pf[_j]):.2f} | نهایی {float(f[_j] * _pf[_j]):.1f} mm | بیشینهٔ کادر {float(np.nanmax(f)):.1f}')
                 except Exception as e: log(f'  [کرمان] تشخیص ناموفق: {type(e).__name__}: {e}')
-            if not P.get('raw'): f = f * s.precip_factor(st, R)          # بارش/برف: ضریب ارتفاعی غیرخطی (خام: pid با پسوند r)
+            if not P.get('raw'):
+                pair_ok = False
+                if pid in dem150.RAIN_PRODUCTS and dem150.active(st, R, 'rain') and st.model == 'ecmwf' and R.key == 'fars':
+                    try:
+                        native_p = s.acc(st, 'main', 'precip', vt, P['h']); native_s = s.acc(st, 'main', 'snow', vt, P['h'])
+                        pair_ok = dem150.rain_pair_ready(st, R, native_p, native_s)
+                    except Exception: pair_ok = False
+                    if not pair_ok and not getattr(st, '_dem150_pair_warned', False):
+                        log('DEM150 rain: invalid or inconsistent native pair; both windows use legacy factor')
+                        st._dem150_pair_warned = True
+                try: pf = s.precip_factor(st, R, allow_dem150=pair_ok)
+                except Exception:
+                    if not pair_ok: raise
+                    log('DEM150 rain: candidate factor unavailable; use legacy factor')
+                    pf = s.precip_factor(st, R)
+                f = f * pf          # بارش/برف: ضریب ارتفاعی مشترک؛ مسیر محافظه‌کارانه صرفا برای دادهٔ معتبر
             return (f, dict(note='Elevation-adjusted: P×(1+χΔz)/(1−χΔz), χ=0.27/km, effective height capped at 2500 m, cell total conserved') if not P.get('raw') else {})
         if P['kind'] == 'day':
             ser = st.tser['main']; wd = P.get('win_d', 1); ts = sorted(t for t in ser if vt - timedelta(hours=24 * wd) < t <= vt)
