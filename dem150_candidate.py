@@ -1,0 +1,73 @@
+"""Isolated opt-in 150 m terrain correction. Fail closed to legacy inputs."""
+import os,hashlib
+import numpy as np
+from scipy.ndimage import distance_transform_edt,uniform_filter
+AUTHORIZED=frozenset(('icon','ecmwf','ecmwf9','gfs','gfs25','gem','ukmo'))
+def allowlist(name,valid):
+ result=frozenset(x.strip() for x in os.environ.get(name,'').split(',') if x.strip())
+ return result if result<=valid else frozenset()
+TEMP_MODELS=allowlist('METSTAT_DEM150_TEMP_MODELS',AUTHORIZED)
+RAIN_MODELS=allowlist('METSTAT_DEM150_RAIN_MODELS',AUTHORIZED)
+REGIONS=allowlist('METSTAT_DEM150_REGIONS',frozenset(('iran','fars','me')))
+MODELS=TEMP_MODELS|RAIN_MODELS
+DIGESTS={'iran':'80e80504e03f4a62c59da43298e1794f455c800bd7311b69214ef6b79e8f5370','fars':'a09a75f83b584a94a2624a2adafa215ee31212c65c01a11e9939899061d92a63'}
+def load(region,asset_dir,log):
+ if not MODELS or not REGIONS or region.key not in DIGESTS:return None
+ try:
+  path=os.path.join(asset_dir,f'dem150_{region.key}_v1.npz')
+  with open(path,'rb') as f:raw=f.read(3*1024*1024+1)
+  if len(raw)>3*1024*1024 or hashlib.sha256(raw).hexdigest()!=DIGESTS[region.key]:raise ValueError('DEM150 asset digest')
+  import io
+  with np.load(io.BytesIO(raw),allow_pickle=False) as z:
+   new=z['dem']; mask=z['mask'];lon=z['lon'];lat=z['lat']
+  if new.shape!=region.dem.shape or mask.shape!=region.dem.shape or new.dtype!=np.float32 or mask.dtype!=np.uint8 or not np.all((mask==0)|(mask==1)):raise ValueError('DEM150 shape/dtype')
+  if not np.allclose(region.lon[0],lon,rtol=0,atol=1e-7) or not np.allclose(region.lat[:,0],lat,rtol=0,atol=1e-7):raise ValueError('DEM150 exact grid')
+  mask=mask.astype(bool)
+  if not np.isfinite(new[mask]).all() or np.min(new[mask]) < -500 or np.max(new[mask])>9500 or not np.array_equal(new[~mask],region.dem[~mask],equal_nan=True):raise ValueError('DEM150 support')
+  taper=np.clip(distance_transform_edt(np.isfinite(new))/25.0,0,1).astype(np.float32)
+  return new,mask,taper
+ except Exception as exc:
+  log(f'DEM150 {region.key}: legacy fallback ({type(exc).__name__})');return None
+def remap(region,iran,pxd):
+ if not MODELS or 'me' not in REGIONS or getattr(iran,'_dem150',None) is None:return None
+ try:
+  source,mask,_=iran._dem150
+  new=region.from_iran(source)
+  # Conservative, all bilinear neighbours inside trusted land source support.
+  coverage=region.from_iran(mask.astype(np.float32))
+  allowed=np.isfinite(new)&np.isfinite(coverage)&(coverage>=1-1e-6)
+  new=np.where(allowed,new,region.dem).astype(np.float32)
+  if not np.array_equal(new[~allowed],region.dem[~allowed],equal_nan=True):return None
+  taper=np.clip(distance_transform_edt(np.isfinite(new))/(25.0*pxd/35.0),0,1).astype(np.float32)
+  return new,allowed,taper
+ except Exception:return None
+def active(st,region,kind):
+ allowed=TEMP_MODELS if kind=='temp' else RAIN_MODELS if kind=='rain' else frozenset()
+ return getattr(st,'model',None) in allowed and region.key in REGIONS and getattr(region,'_dem150',None) is not None
+def signature(st,region,src,hs,constants):
+ new,mask,w=region._dem150
+ # immutable derived version, mask and model-orography content, explicitly per cycle/model/domain/region/physics.
+ data=lambda a:hashlib.sha256(np.ascontiguousarray(a).view(np.uint8)).hexdigest()
+ return (str(getattr(st,'run',None)),st.model,src.dom,region.key,float(src.dx),data(hs),data(new),data(mask),data(w),tuple(constants),tuple(sorted(RAIN_MODELS)),tuple(sorted(REGIONS)))
+def temp_canary(legacy,T,zm,region,lapse,log):
+ new,mask,w=region._dem150
+ result=T+w*lapse*(zm-np.nan_to_num(new))
+ expanded=mask&~np.isfinite(region.dem)&np.isfinite(zm)
+ extreme=expanded&(np.abs(result-legacy)>4.0)
+ # A deployment gate, not a clipped forecast: preserve the *whole* legacy field if new expansion has >4 C excursions.
+ if np.any(extreme):
+  log(f'DEM150 {region.key}: legacy temperature canary fallback; {int(extreme.sum())} expansion cells above 4 C')
+  return legacy
+ return np.where(mask&np.isfinite(zm)&np.isfinite(result),result,legacy)
+def temperature(legacy,T,zm,region,lapse):
+ new,mask,w=region._dem150
+ result=T+w*lapse*(zm-np.nan_to_num(new))
+ return np.where(mask&np.isfinite(zm),result,legacy)
+def rainfall(legacy,zm,region,dx,ceil,dzmax,chi,fmin,fmax):
+ new,mask,w=region._dem150
+ zd=np.where(np.isnan(new),zm,new)
+ dz=np.clip((np.minimum(zd,ceil)-np.minimum(zm,ceil))/1000.0,-dzmax,dzmax)
+ F=1.0+w*(np.clip((1+chi*dz)/(1-chi*dz),fmin,fmax)-1.0)
+ n=max(1,int(round(dx*abs(region.geo[1]))))
+ F=(F/np.maximum(uniform_filter(F,n),1e-3)).astype(np.float32)
+ return np.where(mask&np.isfinite(zm)&np.isfinite(F),F,legacy).astype(np.float32)
