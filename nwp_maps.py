@@ -2036,13 +2036,14 @@ class Engine:
         if P['kind'] == 'day':
             ser = st.tser['main']; wd = P.get('win_d', 1); ts = sorted(t for t in ser if vt - timedelta(hours=24 * wd) < t <= vt)
             if len(ts) < 3 * wd: return None
-            if mkey == 'ecmwf' and R.key == 'iran' and pid in ('tmax', 'tmin'):
+            if mkey == 'ecmwf' and ((R.key in ('iran', 'fars') and pid in ('tmax', 'tmin')) or
+                                   (R.key == 'me' and pid in ('tmax', 'tmin', 'tmaxr', 'tminr'))):
                 # Native 3-hour intervals through +144h, then 6-hour intervals.
                 # Reject gaps or instantaneous fallback, without changing extrema values.
                 expected = [(st.run + timedelta(hours=h), 3 if h <= 144 else 6)
                             for h in (*range(3, min(lead, 144) + 1, 3), *range(150, lead + 1, 6))
                             if vt - timedelta(hours=24) < st.run + timedelta(hours=h) <= vt]
-                j = 4 if pid == 'tmax' else 5
+                j = 4 if pid in ('tmax', 'tmaxr') else 5
                 if (not expected or expected[-1][0] != vt or
                     expected[0][0] - timedelta(hours=expected[0][1]) != vt - timedelta(hours=24) or
                     ts != [t for t, _ in expected] or
