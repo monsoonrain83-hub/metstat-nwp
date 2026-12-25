@@ -9,6 +9,9 @@ def allowlist(name,valid):
  return result if result<=valid else frozenset()
 TEMP_MODELS=allowlist('METSTAT_DEM150_TEMP_MODELS',AUTHORIZED)
 RAIN_MODELS=allowlist('METSTAT_DEM150_RAIN_MODELS',AUTHORIZED)
+# Initial experimental independent 3-hour windows only; cumulative products remain legacy.
+RAIN_PRODUCTS=allowlist('METSTAT_DEM150_RAIN_PRODUCTS',frozenset(('p3','s3')))
+
 REGIONS=allowlist('METSTAT_DEM150_REGIONS',frozenset(('iran','fars','me')))
 TEMP_PRODUCTS=allowlist('METSTAT_DEM150_TEMP_PRODUCTS',frozenset(('t2m','tmin','tmax'))) if 'METSTAT_DEM150_TEMP_PRODUCTS' in os.environ else frozenset(('t2m','tmin','tmax'))
 TEMP_RUN_FROM=os.environ.get('METSTAT_DEM150_TEMP_RUN_FROM','').strip()
@@ -153,3 +156,35 @@ def admit_hosted(st,region,host,reply,force,log,getter=None):
  except Exception:
   log(f'DEM150 {rid} fars: existing or ambiguous t2m frames; legacy cycle')
   return False
+
+
+def rain_pair_ready(st,region,p,snow):
+ """Only test validated single-source regular IFS025 Fars geometry.
+ Candidate is shared by actual total and snowfall; no post-interpolation clipping.
+ """
+ if st.model!='ecmwf' or region.key!='fars' or set(st.srcs)!={'main'}:return False
+ src=st.srcs['main']
+ if src.dom!='ecmwf_ifs025' or not active(st,region,'rain'):return False
+ shape=(src.j1-src.j0,src.i1-src.i0)
+ if any(not isinstance(a,np.ndarray) or a.shape!=shape for a in (p,snow)):return False
+ ij=region.idx(src)
+ if ij[0].min()<0 or ij[1].min()<0 or ij[0].max()>=shape[0]-1 or ij[1].max()>=shape[1]-1:return False
+ # All bilinear donors used by this entire output footprint must be finite and nonnegative.
+ j=slice(int(np.floor(ij[0].min())),int(np.ceil(ij[0].max()))+1)
+ i=slice(int(np.floor(ij[1].min())),int(np.ceil(ij[1].max()))+1)
+ x,y=p[j,i],snow[j,i]
+ if not np.isfinite(x).all() or not np.isfinite(y).all() or x.min()<0 or y.min()<0:return False
+ # Real packed source can violate snow<=total; never modify it or create a new mismatch.
+ # Any offending donor in the region means both products keep the original factor.
+ return not bool(np.any(y>x))
+
+def project_rain(legacy,initial,region,src,log):
+ try:
+  from dem150_conservation import project
+  _,mask,_=region._dem150
+  out,stats,_=project(legacy,initial,mask,region.lon[0],region.lat[:,0],dx=src.dx,dy=src.dy,lo0=src.lo0,la0=src.la0,source_shape=(int(src.ny),int(src.nx)))
+  if not stats['applied'] or stats['retained_fraction']<0.2:raise ValueError('no meaningful retained adjustment')
+  log('DEM150 rain projection '+region.key+': residual %.3g, retained %.2f, %d iterations' % (stats['float32_residual_max'],stats['retained_fraction'],stats['iterations']))
+  return out
+ except Exception as exc:
+  log('DEM150 rain projection legacy fallback '+str(exc)[:100]);return legacy
