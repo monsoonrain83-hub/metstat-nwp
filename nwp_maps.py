@@ -1764,6 +1764,7 @@ class Engine:
                 mk = dict(v=1, p=pid, m=M['name'], r=f'{run:%Y%m%d%H}', t=f'{vt:%Y%m%d%H}', g=rk, h=P.get('h', 0) if P['kind'] == 'win' else (24 * P.get('win_d', 1) if P['kind'] == 'day' else 0),
                           s=P['sc'], u=P['unit'], n=P['fa'], e=edges_txt(sc['edges']))
                 if P.get('wv'): mk['wv'] = P['wv']
+                if pid == 't2m' and getattr(R, '_dem150_used', False): mk['dv'] = 'dem150-v1'
                 title = P['en']
                 if P['kind'] == 'win' and P['h'] == 0: title += f', {lead}h'
                 png = render(R, field if display_field is None else display_field, P['sc'], title, vt, run, M, P['unit'], mk, **{k_: v_ for k_, v_ in extra.items() if k_ != 'hl'})
@@ -1948,14 +1949,14 @@ class Engine:
                 out = np.where(np.isnan(hi), out, out * (1 - w) + np.nan_to_num(hi) * w)
         return out
 
-    def lapse(s, st, R, field_native_fn, full=False, allow_dem150=False):
+    def lapse(s, st, R, field_native_fn, full=False, allow_dem150=False, dem150_product=None):
         """اصلاح ارتفاعی دما با DEM ایران (۳۰ ثانیه): T + 5.5 K/km × (ارتفاع مدل − ارتفاع واقعی)."""
         src = st.srcs['main']; T = R.interp(src, field_native_fn())
         hs = src.hsurf()
         zm = R.interp(src, hs) if hs is not None else R.smooth_dem(src.dx)   # بدون فایل ارتفاع مدل: DEM هموارشده به اندازهٔ سلول مدل
         w = np.where(np.isnan(R.dem), 0, 1) if full else R.taper
         legacy = T + w * T_LAPSE * (zm - np.nan_to_num(R.dem))
-        if allow_dem150 and not full and hs is not None and dem150.active(st, R, "temp"):
+        if allow_dem150 and not full and hs is not None and dem150.active(st, R, "temp", dem150_product):
             return dem150.temp_canary(legacy, T, zm, R, T_LAPSE, log)
         return legacy
 
@@ -2005,6 +2006,7 @@ class Engine:
         R._idx[k] = F; return F
 
     def make(s, P, pid, st, D, R, vt, lead, dt_h):
+        R._dem150_used = False
         mkey = st.model; d = D.get('main', {}); src = st.srcs['main']
         I = lambda a, order=1: R.interp(src, a, order)
         if R.key == 'me' and pid.startswith('tanom'):                    # اقلیم ایستگاهی فقط روی کادر ایران تعریف است
@@ -2050,7 +2052,7 @@ class Engine:
                 f = lambda: np.nanmin(np.stack([ser[t][2] for t in ts]), 0)
             else:
                 f = lambda: np.nanmean(np.stack([ser[t][0] for t in ts]), 0)
-            T = I(f()) if P.get('raw') else s.lapse(st, R, f, full=pid.startswith('tanom'), allow_dem150=pid in ('tmin','tmax'))
+            T = I(f()) if P.get('raw') else s.lapse(st, R, f, full=pid.startswith('tanom'), allow_dem150=pid in ('tmin','tmax'), dem150_product=pid)
             if pid.startswith('tanom'):
                 if wd > 1:
                     Cs = [clim_at(R, vt - timedelta(hours=24 * wd) + timedelta(hours=24 * k + 12)) for k in range(wd)]
@@ -2073,7 +2075,7 @@ class Engine:
             return (np.asarray(v, np.float32), meta)
         if pid == 't2m' and R.key == 'eu':
             return (I(d['temperature_2m']), {}) if 'temperature_2m' in d else None  # no Iran DEM correction outside that domain
-        if pid == 't2m': return (s.lapse(st, R, lambda: d['temperature_2m'], allow_dem150=True), {}) if 'temperature_2m' in d else None
+        if pid == 't2m': return (s.lapse(st, R, lambda: d['temperature_2m'], allow_dem150=True, dem150_product='t2m'), {}) if 'temperature_2m' in d else None
         if pid == 't2mr': return (I(d['temperature_2m']), {}) if 'temperature_2m' in d else None
         if pid == 'w10':
             if 'pressure_msl' not in d or 'wind_u_component_10m' not in d: return None
