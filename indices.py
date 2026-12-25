@@ -296,7 +296,6 @@ def parse_gefs(text, col):
 
 def parse_cdas_reference(text, key):
     """CPC's own normalized daily CDAS index, date keyed, never merged with lead-0."""
-    import csv, io
     out, seen, duplicates = {}, set(), set()
     for r in csv.DictReader(io.StringIO(text)):
         try:
