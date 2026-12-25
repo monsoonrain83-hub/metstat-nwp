@@ -23,6 +23,7 @@ import styles, secondary, warn_icons, id_points, wind_tile, hl_centers
 from icon_end_gate import inspect_pacc_completion, MODEL_HORIZONS
 from synoptic_marks import contour_marks, draw_marks
 from temperature_display import DIRECT_TEMPERATURE_IDS, temperature_plot_field
+import dem150_candidate as dem150
 styles.SC.update(secondary.SECSC)
 
 UTC = timezone.utc
@@ -942,6 +943,7 @@ class Region:
         ov = Image.open(os.path.join(ASSETS, f'overlay_{key}.png')).convert('RGBA')
         s.overlay = ov
         s._idx = {}
+        s._dem150 = dem150.load(s, ASSETS, log)
     def slope(s):
         """شیب ناهمواری (درجه) روی شبکهٔ منطقه از DEM؛ بیرون از DEM = NaN."""
         if getattr(s, '_slope', None) is None:
@@ -989,6 +991,7 @@ class MERegion(Region):
             s.dem = s.from_iran(iran.dem)
             from scipy.ndimage import distance_transform_edt
             s.taper = np.clip(distance_transform_edt(~np.isnan(s.dem)) / (25.0 * PXD / 35.0), 0, 1).astype(np.float32)
+        s._dem150 = None if eu else dem150.remap(s, iran, PXD)
     def from_iran(s, arr):
         """میدان روی کادر ایران (هندسهٔ weather.us) → شبکهٔ خاورمیانه؛ بیرون از کادر ایران NaN."""
         ax, bx, ay, by = REGIONS['iran']['geo']
@@ -1945,13 +1948,16 @@ class Engine:
                 out = np.where(np.isnan(hi), out, out * (1 - w) + np.nan_to_num(hi) * w)
         return out
 
-    def lapse(s, st, R, field_native_fn, full=False):
+    def lapse(s, st, R, field_native_fn, full=False, allow_dem150=False):
         """اصلاح ارتفاعی دما با DEM ایران (۳۰ ثانیه): T + 5.5 K/km × (ارتفاع مدل − ارتفاع واقعی)."""
         src = st.srcs['main']; T = R.interp(src, field_native_fn())
         hs = src.hsurf()
         zm = R.interp(src, hs) if hs is not None else R.smooth_dem(src.dx)   # بدون فایل ارتفاع مدل: DEM هموارشده به اندازهٔ سلول مدل
         w = np.where(np.isnan(R.dem), 0, 1) if full else R.taper
-        return T + w * T_LAPSE * (zm - np.nan_to_num(R.dem))
+        legacy = T + w * T_LAPSE * (zm - np.nan_to_num(R.dem))
+        if allow_dem150 and not full and hs is not None and dem150.active(st, R, "temp"):
+            return dem150.temp_canary(legacy, T, zm, R, T_LAPSE, log)
+        return legacy
 
     def zpair(s, st, R, full=False):
         """ارتفاع مدل (zm) و ارتفاع DEM (zd) روی شبکهٔ خروجی و وزن میرایی تا مرز DEM."""
@@ -1962,14 +1968,40 @@ class Engine:
 
     def precip_factor(s, st, R):
         """ضریب اصلاح ارتفاعی بارش/برف: F=(1+χΔz)/(1−χΔz) با ارتفاع‌های محدود‌شده به سقف؛ بر هر سلول مدل نرمال می‌شود تا مجموع بارش سلول حفظ شود."""
-        k = ('pf', st.srcs['main'].dom)
-        if k in R._idx: return R._idx[k]
-        zm, zd, w, src = s.zpair(st, R)
+        use150 = dem150.active(st, R, "rain")
+        src = st.srcs['main']
+        if use150:
+            hs = src.hsurf()
+            if hs is None:
+                # Legacy formula, no new support and no cached candidate when orography unavailable.
+                zm = R.smooth_dem(src.dx)
+                zd = np.where(np.isnan(R.dem), zm, R.dem)
+                w = R.taper
+                key = None
+            else:
+                key = dem150.signature(st,R,src,hs,(PREC_CEIL,PREC_DZMAX,PREC_CHI,PREC_FMIN,PREC_FMAX))
+                cache = getattr(R, '_dem150_pf_cache', {})
+                hit = cache.get(st.model)
+                if hit is not None and hit[0] == key: return hit[1]
+                zm = R.interp(src, hs)
+                zd = np.where(np.isnan(R.dem), zm, R.dem)
+                w = R.taper
+        else:
+            k = ('pf', src.dom)
+            if k in R._idx: return R._idx[k]
+            zm, zd, w, src = s.zpair(st, R)
         dz = np.clip((np.minimum(zd, PREC_CEIL) - np.minimum(zm, PREC_CEIL)) / 1000.0, -PREC_DZMAX, PREC_DZMAX)
         F = 1.0 + w * (np.clip((1 + PREC_CHI * dz) / (1 - PREC_CHI * dz), PREC_FMIN, PREC_FMAX) - 1.0)
         from scipy.ndimage import uniform_filter
         n = max(1, int(round(src.dx * abs(R.geo[1]))))
         F = (F / np.maximum(uniform_filter(F, n), 1e-3)).astype(np.float32)
+        if use150:
+            if key is not None:
+                F = dem150.rainfall(F, zm, R, src.dx, PREC_CEIL, PREC_DZMAX, PREC_CHI, PREC_FMIN, PREC_FMAX)
+                # Limit to one latest per model per region, avoids accumulating cyclic huge arrays.
+                cache[st.model] = (key, F)
+                R._dem150_pf_cache = cache
+            return F
         R._idx[k] = F; return F
 
     def make(s, P, pid, st, D, R, vt, lead, dt_h):
@@ -2018,7 +2050,7 @@ class Engine:
                 f = lambda: np.nanmin(np.stack([ser[t][2] for t in ts]), 0)
             else:
                 f = lambda: np.nanmean(np.stack([ser[t][0] for t in ts]), 0)
-            T = I(f()) if P.get('raw') else s.lapse(st, R, f, full=pid.startswith('tanom'))
+            T = I(f()) if P.get('raw') else s.lapse(st, R, f, full=pid.startswith('tanom'), allow_dem150=pid in ('tmin','tmax'))
             if pid.startswith('tanom'):
                 if wd > 1:
                     Cs = [clim_at(R, vt - timedelta(hours=24 * wd) + timedelta(hours=24 * k + 12)) for k in range(wd)]
@@ -2041,7 +2073,7 @@ class Engine:
             return (np.asarray(v, np.float32), meta)
         if pid == 't2m' and R.key == 'eu':
             return (I(d['temperature_2m']), {}) if 'temperature_2m' in d else None  # no Iran DEM correction outside that domain
-        if pid == 't2m': return (s.lapse(st, R, lambda: d['temperature_2m']), {}) if 'temperature_2m' in d else None
+        if pid == 't2m': return (s.lapse(st, R, lambda: d['temperature_2m'], allow_dem150=True), {}) if 'temperature_2m' in d else None
         if pid == 't2mr': return (I(d['temperature_2m']), {}) if 'temperature_2m' in d else None
         if pid == 'w10':
             if 'pressure_msl' not in d or 'wind_u_component_10m' not in d: return None
