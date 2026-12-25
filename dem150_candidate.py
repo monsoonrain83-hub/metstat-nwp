@@ -1,5 +1,6 @@
 """Isolated opt-in 150 m terrain correction. Fail closed to legacy inputs."""
-import os,hashlib
+import os,hashlib,re
+from datetime import datetime,timezone
 import numpy as np
 from scipy.ndimage import distance_transform_edt,uniform_filter
 AUTHORIZED=frozenset(('icon','ecmwf','ecmwf9','gfs','gfs25','gem','ukmo'))
@@ -9,6 +10,19 @@ def allowlist(name,valid):
 TEMP_MODELS=allowlist('METSTAT_DEM150_TEMP_MODELS',AUTHORIZED)
 RAIN_MODELS=allowlist('METSTAT_DEM150_RAIN_MODELS',AUTHORIZED)
 REGIONS=allowlist('METSTAT_DEM150_REGIONS',frozenset(('iran','fars','me')))
+TEMP_PRODUCTS=allowlist('METSTAT_DEM150_TEMP_PRODUCTS',frozenset(('t2m','tmin','tmax'))) if 'METSTAT_DEM150_TEMP_PRODUCTS' in os.environ else frozenset(('t2m','tmin','tmax'))
+TEMP_RUN_FROM=os.environ.get('METSTAT_DEM150_TEMP_RUN_FROM','').strip()
+def run_id(v):
+ try:
+  if isinstance(v,datetime):
+   if v.tzinfo is None:return None
+   utc=v.astimezone(timezone.utc)
+   if utc.minute or utc.second or utc.microsecond:return None
+   return utc.strftime('%Y%m%d%H')
+  if not isinstance(v,str) or not re.fullmatch(r'[0-9]{10}',v):return None
+  parsed=datetime.strptime(v,'%Y%m%d%H')
+  return v if parsed.strftime('%Y%m%d%H')==v else None
+ except (ValueError,OverflowError):return None
 MODELS=TEMP_MODELS|RAIN_MODELS
 DIGESTS={'iran':'80e80504e03f4a62c59da43298e1794f455c800bd7311b69214ef6b79e8f5370','fars':'a09a75f83b584a94a2624a2adafa215ee31212c65c01a11e9939899061d92a63'}
 def load(region,asset_dir,log):
@@ -41,7 +55,10 @@ def remap(region,iran,pxd):
   taper=np.clip(distance_transform_edt(np.isfinite(new))/(25.0*pxd/35.0),0,1).astype(np.float32)
   return new,allowed,taper
  except Exception:return None
-def active(st,region,kind):
+def active(st,region,kind,product=None):
+ if kind=='temp':
+  if product not in TEMP_PRODUCTS:return False
+  if TEMP_RUN_FROM and (run_id(TEMP_RUN_FROM) is None or run_id(getattr(st,'run',None)) is None or run_id(st.run)<TEMP_RUN_FROM):return False
  allowed=TEMP_MODELS if kind=='temp' else RAIN_MODELS if kind=='rain' else frozenset()
  return getattr(st,'model',None) in allowed and region.key in REGIONS and getattr(region,'_dem150',None) is not None
 def signature(st,region,src,hs,constants):
@@ -58,7 +75,9 @@ def temp_canary(legacy,T,zm,region,lapse,log):
  if np.any(extreme):
   log(f'DEM150 {region.key}: legacy temperature canary fallback; {int(extreme.sum())} expansion cells above 4 C')
   return legacy
- return np.where(mask&np.isfinite(zm)&np.isfinite(result),result,legacy)
+ valid=mask&np.isfinite(zm)&np.isfinite(result)
+ region._dem150_used=bool(np.any(valid))
+ return np.where(valid,result,legacy)
 def temperature(legacy,T,zm,region,lapse):
  new,mask,w=region._dem150
  result=T+w*lapse*(zm-np.nan_to_num(new))
