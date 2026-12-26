@@ -107,6 +107,7 @@ def choose_ready_source(plan, head=None):
     from datetime import datetime,timedelta
     from urllib.request import Request,urlopen
     from urllib.error import HTTPError,URLError
+    from http.client import RemoteDisconnected
     from source_plan import source_plan
     if head is None:
         def head(url):
@@ -121,7 +122,7 @@ def choose_ready_source(plan, head=None):
             return head(url), None
         except HTTPError as exc:
             return exc.code, None
-        except (TimeoutError, URLError) as exc:
+        except (TimeoutError, URLError, RemoteDisconnected) as exc:
             return None, type(exc).__name__
 
     nominal=plan["cams_cycle"]
