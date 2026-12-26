@@ -78,8 +78,8 @@ jobs:
       METSTAT_APPI_ENABLED: "1"
       METSTAT_APPI_RELEASE_APPROVED: "1"
       # Exact reader approved for compressed APPI; update only with a verified compatible UI release.
-      METSTAT_APPI_READER_ASSET: "ms_online_qandil_priority_1c48c1f860d28153.js"
-      METSTAT_APPI_READER_SHA256: "1c48c1f860d2815396e4eddb5c386b14375a22dbaa2fd4cbc3f406af2fd38059"
+      METSTAT_APPI_READER_ASSET: "ms_online_peak_r8_on_612ca72d41c220b2.js"
+      METSTAT_APPI_READER_SHA256: "612ca72d41c220b2df734a2cc5942fe6ad5d15cd0a0011787f2965c072e46378"
       MX_HOST: ${{ secrets.MX_HOST }}
       MX_KEY: ${{ secrets.MX_KEY }}
     steps:
