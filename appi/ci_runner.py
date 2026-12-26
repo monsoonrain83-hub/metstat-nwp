@@ -9,9 +9,17 @@ def checked_host(host):
  if u.scheme!='https' or u.hostname!='wtafkik.ir' or u.port is not None or u.username or u.password or u.query or u.fragment or u.path.rstrip('/')!='/online':
   raise ValueError('unexpected APPI host')
  return host.rstrip('/')
+def validate_ordinary_catalog(base):
+ # APPI is authoritative only in the separately validated sidecar.
+ if not isinstance(base,dict) or not isinstance(base.get('items'),list):raise ValueError('NWP catalog shape')
+ for row in base['items']:
+  if not isinstance(row,dict):raise ValueError('NWP catalog row shape')
+  if 'appi' in row or str(row.get('p','')).startswith('appi') or '/appi/' in str(row.get('f','')):raise ValueError('unexpected APPI row in ordinary catalog')
+ return base
+
 def combine_catalog(base,sidecar):
  # Preserve the ordinary site catalog; only admit independent APPI rows.
- if not isinstance(base,dict) or not isinstance(base.get('items'),list):raise ValueError('NWP catalog shape')
+ validate_ordinary_catalog(base)
  if not isinstance(sidecar,dict) or set(sidecar)!={'schema','items'} or sidecar['schema']!=1 or not isinstance(sidecar['items'],list) or len(sidecar['items'])>240:raise ValueError('APPI sidecar shape')
  from catalog_bridge import validated_entry
  seen=set();extra=[]
@@ -60,7 +68,7 @@ def read_catalog(host,*,preflight_retry=False,sleep=None):
  for attempt in range(2 if preflight_retry else 1):
   try:
    base=read_catalog_json(host,'model_catalog.php',29_999_999)
-   if not isinstance(base,dict) or not isinstance(base.get('items'),list):raise ValueError('NWP catalog shape')
+   validate_ordinary_catalog(base)
    sidecar=read_catalog_json(host,'appi_catalog_only.php',2_000_000,allow_empty=True)
    return base if sidecar is None else combine_catalog(base,sidecar)
   except TransientCatalogGateway as exc:
@@ -247,14 +255,42 @@ def verify_scope_bundle(path,plan,model=None,*,codec_policy=None):
   if actual!=expected or set(names)!=references|{'catalog.json'}:raise ValueError('unexpected scope paths')
  return len(actual)
 
-def select_staged(cat):
- """One current physical scope per invocation; .25 priority, no alignment assumption."""
- by={m:select(cat,m) for m in ('ecmwf','ecmwf9')}
- for model,p in by.items():
-  if p['status']=='build':return {**p,'model':model}
- if all(p['status']=='already_complete' for p in by.values()):
-  return {'status':'already_complete','scopes':by}
- return {'status':'deferred','scopes':by}
+def last_complete_run(cat, model):
+    """Latest metadata-validated complete independent public APPI package."""
+    rows = {}
+    for x in cat.get('items', []):
+        run = x.get('run')
+        if (x.get('m') == model and isinstance(x.get('appi'), dict)
+                and isinstance(x.get('f'), str) and x['f'].startswith('data/appi/')
+                and isinstance(run, str) and len(run) == 10
+                and run.isascii() and run.isdigit()):
+            rows.setdefault(run, []).append(x)
+    for run in sorted(rows, reverse=True):
+        if len(rows[run]) == 30 and select({'models': {model: {'run': run}}, 'items': rows[run]}, model)['status'] == 'already_complete':
+            return run
+    return ''
+
+def select_staged(cat, ready=None):
+    """One exact scope; oldest complete public package first, 9km wins ties."""
+    by = {m: select(cat, m) for m in ('ecmwf', 'ecmwf9')}
+    candidates = []
+    for model, p in by.items():
+        if p['status'] != 'build':
+            continue
+        last = last_complete_run(cat, model)
+        if last and p['run'] <= last:
+            continue  # no republish or regression of an already complete public series
+        candidates.append((last, model != 'ecmwf9', {**p, 'model': model}))
+    for _, _, p in sorted(candidates, key=lambda item: item[:2]):
+        if ready is None:
+            return p  # pure local/plan-only, zero source requests
+        verified, reason = ready(p)
+        print(reason, flush=True)
+        if verified is not None:
+            return verified  # never probe another model after a ready candidate
+    if all(p['status'] == 'already_complete' for p in by.values()):
+        return {'status': 'already_complete', 'scopes': by}
+    return {'status': 'deferred', 'scopes': by}
 
 def main():
  q=argparse.ArgumentParser();q.add_argument('--catalog',help='local manifest for dry-run planning');q.add_argument('--scratch',default='appi_scratch');q.add_argument('--out',default='appi_out');q.add_argument('--static',default='static');q.add_argument('--plan-only',action='store_true');q.add_argument('--publish',action='store_true');scope=q.add_mutually_exclusive_group();scope.add_argument('--model',choices=('ecmwf','ecmwf9'));scope.add_argument('--staged',action='store_true');q.add_argument('--ifs-fetch-workers',type=int,choices=(1,2),default=1);q.add_argument('--compress-native',action='store_true');q.add_argument('--reader-asset',default=os.getenv('METSTAT_APPI_READER_ASSET'));q.add_argument('--reader-sha256',default=os.getenv('METSTAT_APPI_READER_SHA256'));a=q.parse_args()
@@ -264,7 +300,10 @@ def main():
  else:
   if not a.publish:raise ValueError('explicit local catalog required for local plan')
   host=checked_host(os.environ['MX_HOST']);cat=read_catalog(host,preflight_retry=True)
- p=select_staged(cat) if a.staged else select(cat,a.model)
+ def staged_ready(plan):
+  if a.compress_native:approved_reader_identity(a.reader_asset,a.reader_sha256)
+  return choose_ready_source(plan)
+ p=select_staged(cat,ready=staged_ready if a.publish and not a.plan_only else None) if a.staged else select(cat,a.model)
  if a.staged:
   if p['status']=='build':a.model=p['model']
   else:
@@ -285,10 +324,11 @@ def main():
  if p['status']!='build' or a.plan_only:return
  if not a.publish:raise ValueError('use auto_appi.py directly to build a local scratch candidate')
  if a.compress_native:approved_reader_identity(a.reader_asset,a.reader_sha256)
- p,reason=choose_ready_source(p)
- print(reason,flush=True)
- if p is None:
-  print('APPI deferred: exact source not ready; existing sidecar preserved',flush=True);return
+ if not a.staged:
+  p,reason=choose_ready_source(p)
+  print(reason,flush=True)
+  if p is None:
+   print('APPI deferred: exact source not ready; existing sidecar preserved',flush=True);return
  if a.compress_native:verify_approved_reader(host,a.reader_asset,a.reader_sha256)
  key=os.environ.get('MX_KEY','')
  if not key:raise ValueError('missing upload credential')
@@ -297,7 +337,9 @@ def main():
  if a.compress_native:args+=['--compress-native']
  if a.ifs_fetch_workers==2:args+=['--ifs-fetch-workers','2']
  subprocess.run(args,check=True)
- latest=select(read_catalog(host),a.model)
+ latest_cat=read_catalog(host)
+ latest=select(latest_cat,a.model)
+ if a.staged and last_complete_run(latest_cat,a.model)>=p['run']:raise RuntimeError('newer or already complete public APPI package')
  if latest.get('status')!='build' or latest.get('run')!=p['run'] or latest.get('expected_maps')!=p['expected_maps']:raise RuntimeError('authoritative weather run changed or package already complete')
  import requests
  out=Path(a.out)/'appi_transfer.zip'
