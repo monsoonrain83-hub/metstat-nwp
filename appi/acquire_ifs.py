@@ -94,9 +94,9 @@ def _validate_repair(r,b,resolution):
 _RANGE_RETRY_BACKOFF=2
 _RANGE_RETRY_TIMEOUT=15
 def _fetch_groups(groups,allow_network,workers,validate_repair=None):
- # One independent lead per group, at most two requests in flight. A single
- # retry token per acquisition covers only a pre-header disconnect.
- stop=Event();repair_lock=Lock();retry_lock=Lock();retry_used=False
+ # One independent lead per group, at most two requests in flight. Two
+ # retry tokens per acquisition cover only a pre-header disconnect.
+ stop=Event();repair_lock=Lock();retry_lock=Lock();retry_used=0
  def open_range(url,offset,end,lead,key):
   nonlocal retry_used
   req=Request(url,headers={'Range':f'bytes={offset}-{end}'})
@@ -105,8 +105,8 @@ def _fetch_groups(groups,allow_network,workers,validate_repair=None):
    # Do not retry HTTP statuses, generic timeout, or any response/body error.
    if not isinstance(exc,RemoteDisconnected) and not isinstance(exc.reason,RemoteDisconnected):raise
    with retry_lock:
-    if retry_used or stop.is_set():raise
-    retry_used=True
+    if retry_used>=2 or stop.is_set():raise
+    retry_used+=1
    print(f'IFS Range pre-header disconnect: lead={lead} field={key} bytes={offset}-{end}; one bounded retry',flush=True)
    if stop.wait(_RANGE_RETRY_BACKOFF):raise
    # Only the same immutable URL and exact byte range, never another mirror.
