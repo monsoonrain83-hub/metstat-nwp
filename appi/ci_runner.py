@@ -172,7 +172,38 @@ def bounded_reader_get(url,limit,kind):
    if len(data)>limit:raise ValueError('approved reader response cap')
   return bytes(data)
 
+def _reader_attempt(host,asset,sha256):
+ """Isolate the complete read-only gate so a slow peer cannot extend its wall budget."""
+ result=subprocess.run([sys.executable,str(Path(__file__).resolve()),'--approved-reader-check',host,asset,sha256],stdout=subprocess.PIPE,timeout=63)
+ if result.returncode==75:raise TimeoutError('approved reader GET timeout')
+ result.check_returncode()
+ _,expected_sri=approved_reader_identity(asset,sha256)
+ if result.stdout!=expected_sri.encode()+b'\n':raise ValueError('approved reader check response')
+ return expected_sri
+
 def verify_approved_reader(host,asset,sha256,getter=None):
+ """Retry only a read timeout, once; restart the entire index + asset gate."""
+ if getter is not None:return _verify_approved_reader_once(host,asset,sha256,getter)
+ import time
+ checked_host(host);approved_reader_identity(asset,sha256)
+ try:
+  return _reader_attempt(host,asset,sha256)
+ except (TimeoutError,subprocess.TimeoutExpired):
+  print('APPI approved reader GET timed out; one bounded whole-gate retry in 3s',flush=True)
+  time.sleep(3)
+ return _reader_attempt(host,asset,sha256)
+
+def _approved_reader_worker(host,asset,sha256):
+ """Internal subprocess entry; no writes, render or credentials."""
+ import requests
+ try:
+  sri=_verify_approved_reader_once(host,asset,sha256)
+ except (TimeoutError,requests.exceptions.Timeout):
+  return 75
+ print(sri,flush=True)
+ return 0
+
+def _verify_approved_reader_once(host,asset,sha256,getter=None):
  """Must pass immediately before compressed publication; index SRI + actual asset bytes."""
  import hashlib,re
  from html.parser import HTMLParser
@@ -358,4 +389,7 @@ def main():
  result=read_catalog(host)
  if select(result,a.model)['status']!='already_complete':raise RuntimeError('public catalog failed readback')
  check_public_samples(host,result,a.model)
-if __name__=='__main__':main()
+if __name__=='__main__':
+ if len(sys.argv)==5 and sys.argv[1]=='--approved-reader-check':
+  sys.exit(_approved_reader_worker(*sys.argv[2:]))
+ main()
