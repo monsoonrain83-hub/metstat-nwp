@@ -13,7 +13,7 @@
 اجرا:  python3 rrqpe_ingest.py --out site/rrqpe --frames 12
 نیاز: numpy, pillow, netCDF4 (یا h5py)؛ اختیاری: pysteps, opencv-python
 """
-import argparse, json, math, os, re, sys, tempfile, urllib.request, urllib.parse
+import argparse, hashlib, json, math, os, re, sys, tempfile, urllib.request, urllib.parse
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 import numpy as np
@@ -47,20 +47,75 @@ def list_hour(dt):
     return [k.text for k in root.findall('.//s:Key', ns) if 'GLB-5' in k.text]
 
 
+def source_times(key):
+    """Return full scan-start and creation UTC timestamps; malformed keys are ineligible."""
+    def parse(stamp):
+        return datetime.strptime(stamp, '%Y%m%d%H%M%S' + ('%f' if len(stamp) > 14 else '')).replace(tzinfo=timezone.utc)
+    if not isinstance(key, str):
+        return None
+    s = re.search(r'_s(\d{14,17})_e', key)
+    c = re.search(r'_c(\d{14,17})\.nc$', key)
+    if not (s and c):
+        return None
+    try:
+        return parse(s.group(1)), parse(c.group(1))
+    except ValueError:
+        return None
+
+
 def key_time(key):
-    m = re.search(r'_s(\d{14})', key)
-    return datetime.strptime(m.group(1), '%Y%m%d%H%M%S').replace(tzinfo=timezone.utc) if m else None
+    source = source_times(key)
+    # Preserve the existing public manifest precision (whole seconds).
+    return source[0].replace(microsecond=0) if source else None
+
+
+def newest_candidate_slots(n, now=None):
+    """Select up to n minute slots, each with at most two distinct sources, latest first."""
+    if n < 1:
+        return []
+    now = now or datetime.now(timezone.utc)
+    best, invalid, repeated = {}, 0, 0
+    for h in range(0, n // 6 + 4):
+        try:
+            keys = list_hour(now - timedelta(hours=h))
+        except Exception as e:
+            print('list fail', h, e, file=sys.stderr)
+            continue
+        for k in keys:
+            source = source_times(k)
+            if source is None:
+                invalid += 1
+                continue
+            scan, creation = source
+            slot = scan.replace(second=0, microsecond=0)
+            rank = (scan, creation, k)
+            ranks = best.get(slot, [])
+            if any(k == old[2] for old in ranks):
+                continue
+            if ranks:
+                repeated += 1
+            # Retain two distinct candidates for a slot, not two public frames.
+            best[slot] = sorted(ranks + [rank], reverse=True)[:2]
+        # Count unique output filenames, not alternate S3 objects for one scan.
+        if len(best) >= n + 2:
+            break
+    if invalid or repeated:
+        print('rrqpe source slots', len(best), 'invalid', invalid, 'alternate objects', repeated)
+    return [[(rank[2], rank[0].replace(microsecond=0)) for rank in best[slot]]
+            for slot in sorted(best)[-n:]]
 
 
 def newest_keys(n, now=None):
-    """n اسکن آخر (هر ۱۰ دقیقه) — از ساعت جاری به عقب می‌رود."""
-    now = now or datetime.now(timezone.utc); keys = []
-    for h in range(0, n // 6 + 4):
-        try: keys += list_hour(now - timedelta(hours=h))
-        except Exception as e: print('list fail', h, e, file=sys.stderr)
-        if len(keys) >= n + 2: break
-    keys = sorted({k: key_time(k) for k in keys}.items(), key=lambda kv: kv[1])
-    return keys[-n:]
+    """Preferred source per minute, retained for the read-only selector contract."""
+    return [slot[0] for slot in newest_candidate_slots(n, now)]
+
+
+
+def has_nowcast_cadence(times):
+    """Motion extrapolation assumes three consecutive observed scans at 10-minute spacing."""
+    return len(times) >= 3 and all(times[i] - times[i - 1] == timedelta(minutes=10)
+                                  for i in (-2, -1))
+
 
 
 def read_crop(path):
@@ -134,20 +189,56 @@ def nowcast(frames, steps=6):
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('--out', required=True); ap.add_argument('--frames', type=int, default=12)
     ap.add_argument('--steps', type=int, default=6); ap.add_argument('--host'); ap.add_argument('--key', default=''); a = ap.parse_args(); os.makedirs(a.out, exist_ok=True)
-    arrs, times = [], []
+    arrs, times, provenance = [], [], []
     with tempfile.TemporaryDirectory() as td:
-        for k, t in newest_keys(a.frames):
+        for candidates in newest_candidate_slots(a.frames):
             p = os.path.join(td, 'x.nc')
-            try: open(p, 'wb').write(http(f'{BUCKET}/{urllib.parse.quote(k)}', timeout=180)); arrs.append(read_crop(p)); times.append(t)
-            except Exception as e: print('skip', k, e, file=sys.stderr)
+            # Try at most two distinct source objects for this minute. Only a successful
+            # decode can append an observation; alternate timestamps stay truthful.
+            for attempt, (k, t) in enumerate(candidates[:2]):
+                try:
+                    raw = http(f'{BUCKET}/{urllib.parse.quote(k)}', timeout=180)
+                    raw_sha = hashlib.sha256(raw).hexdigest()
+                    with open(p, 'wb') as fh:
+                        fh.write(raw)
+                    del raw
+                    arr = read_crop(p)
+                    source_start = source_times(k)[0]
+                except Exception as e:
+                    print('skip', k, e, file=sys.stderr)
+                    continue
+                arrs.append(arr)
+                times.append(t)
+                provenance.append((k, source_start, raw_sha))
+                if attempt:
+                    print('rrqpe alternate source selected', k)
+                break
     if not arrs: sys.exit('no frames')
     fr = []
-    for ar, t in zip(arrs, times):
-        fn = f'rr_{t:%Y%m%d%H%M}.png'; Image.fromarray(colorize(to_mercator(ar))).save(os.path.join(a.out, fn), optimize=True)
+    for i, (ar, t, (key, source_start, raw_sha)) in enumerate(zip(arrs, times, provenance)):
+        fn = f'rr_{t:%Y%m%d%H%M}.png'
+        png = os.path.join(a.out, fn)
+        Image.fromarray(colorize(to_mercator(ar))).save(png, optimize=True)
         fr.append(dict(t=t.isoformat(), file=fn, fc=0))
+        # Bounded public-source diagnostics only; never include upload credentials.
+        if i >= len(arrs) - 64:
+            try:
+                with open(png, 'rb') as fh:
+                    digest = hashlib.sha256(fh.read()).hexdigest()
+                print('rrqpe provenance', json.dumps(dict(file=fn, time_utc=t.isoformat(),
+                      source_key=key, source_start_utc=source_start.isoformat(),
+                      raw_sha256=raw_sha, png_sha256=digest), sort_keys=True))
+            except OSError as e:
+                print('rrqpe provenance unavailable', fn, e, file=sys.stderr)
+    if len(arrs) > 64:
+        print('rrqpe provenance older frames omitted', len(arrs) - 64)
     # پیش‌بینی روی شبکهٔ ۰٫۰۴° (۲×۲ میانگین) برای سرعت، سپس تکرار به ۰٫۰۲°
-    small = [np.nanmean(np.nan_to_num(x, nan=0).reshape(x.shape[0] // 2, 2, x.shape[1] // 2, 2), axis=(1, 3)) for x in arrs[-3:]] if len(arrs) >= 3 else []
-    for i, f in enumerate(nowcast(small, a.steps), 1):
+    cadence_ok = has_nowcast_cadence(times)
+    if a.steps > 0 and not cadence_ok:
+        print('nowcast skipped: last three observations are not consecutive 10-minute scans',
+              [t.isoformat() for t in times[-3:]], file=sys.stderr)
+    small = [np.nanmean(np.nan_to_num(x, nan=0).reshape(x.shape[0] // 2, 2, x.shape[1] // 2, 2), axis=(1, 3)) for x in arrs[-3:]] if cadence_ok and a.steps > 0 else []
+    for i, f in enumerate(nowcast(small, a.steps) if small else [], 1):
         t = times[-1] + timedelta(minutes=10 * i); big = np.kron(f, np.ones((2, 2), 'float32'))
         fn = f'nc_{t:%Y%m%d%H%M}.png'; Image.fromarray(colorize(to_mercator(big))).save(os.path.join(a.out, fn), optimize=True)
         fr.append(dict(t=t.isoformat(), file=fn, fc=1))
