@@ -13,7 +13,7 @@ Lifted، Soaring، بازتاب، هوای مهم، انومالی دما…) م
     python nwp_maps.py --host https://wtafkik.ir/online --key کلید_آپلود --loop --max-minutes 340
 آزمون بدون اینترنت (دادهٔ ساختگی، خروجی در پوشهٔ out):  python nwp_maps.py --mock --out out --models ecmwf --max-steps 6
 """
-import argparse, functools, io, json, math, os, re, sys, time, threading, traceback, zlib
+import argparse, functools, hashlib, io, json, math, os, re, sys, time, threading, traceback, zlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 import numpy as np
@@ -24,6 +24,8 @@ from icon_end_gate import inspect_pacc_completion, MODEL_HORIZONS
 from synoptic_marks import contour_marks, draw_marks
 from temperature_display import DIRECT_TEMPERATURE_IDS, temperature_plot_field
 import dem150_candidate as dem150
+import gem_snow_runtime as gem_runtime
+from gem_snow_atomic_client import AtomicSnowClient, CAPABILITY as GEM_ATOMIC_CAP
 styles.SC.update(secondary.SECSC)
 
 UTC = timezone.utc
@@ -498,25 +500,36 @@ def decode_flat(raw):
     ec = _ec(); g = ec.codes_new_from_message(raw)
     try: return np.asarray(ec.codes_get_values(g), np.float32)
     finally: ec.codes_release(g)
-def decode_regular(raw, *, expected_gem_precip=None):
+def decode_regular(raw, *, expected_gem_accum=None):
     """پیام GRIB2 شبکهٔ طول-عرض منظم → (آرایه با عرض صعودی از جنوب و طول -180..180، واحد)."""
     ec = _ec(); g = ec.codes_new_from_message(raw)
     try:
-        if expected_gem_precip is not None:
-            run, step = expected_gem_precip
+        if expected_gem_accum is not None:
+            run, step, kind = expected_gem_accum
             k = lambda name: ec.codes_get(g, name)
-            # GRIB 4.2-0-1-8 is total precipitation (kg/m² == mm water).
-            # Some Canadian files use an old table and ecCodes calls the units “unknown”.
-            if (k('discipline'), k('parameterCategory'), k('parameterNumber')) != (0, 1, 8) or (
-                k('typeOfFirstFixedSurface'), k('stepType'), k('stepUnits'), k('startStep'), k('endStep')
-            ) != ('sfc', 'accum', 1, 0, step) or (
-                k('dataDate'), k('dataTime')
-            ) != (int(run.strftime('%Y%m%d')), int(run.strftime('%H%M'))):
-                raise ValueError('unexpected GEM accumulation metadata')
+            # ECCC GDPS: 0-1-8 total precipitation; 0-1-66 accumulated snow
+            # precipitation rate, statistical processing=1, mass per area (mm water).
+            # The accumulation template, source, grid and forecast identity are mandatory.
+            number = {'precip': 8, 'snow': 66}[kind]
+            if ((k('discipline'), k('parameterCategory'), k('parameterNumber')) != (0, 1, number)
+                or (k('centre'), k('productDefinitionTemplateNumber'), k('typeOfStatisticalProcessing')) not in (('cwao', 8, 1), (54, 8, 1))
+                or (k('typeOfFirstFixedSurface'), k('stepType'), k('stepUnits'), k('startStep'), k('endStep')) != ('sfc', 'accum', 1, 0, step)
+                or (k('dataDate'), k('dataTime')) != (int(run.strftime('%Y%m%d')), int(run.strftime('%H%M')))
+                or (int(k('Ni')), int(k('Nj'))) != (2400, 1201)
+                or abs(float(k('iDirectionIncrementInDegrees')) - .15) > 1e-7
+                or abs(float(k('jDirectionIncrementInDegrees')) - .15) > 1e-7
+                or abs(abs(float(k('latitudeOfFirstGridPointInDegrees'))) - 90) > 1e-7
+                or abs(abs(float(k('latitudeOfLastGridPointInDegrees'))) - 90) > 1e-7
+                or abs(float(k('latitudeOfFirstGridPointInDegrees')) - float(k('latitudeOfLastGridPointInDegrees'))) < 179.99
+                or abs(float(k('longitudeOfFirstGridPointInDegrees'))) > 1e-7):
+                raise ValueError('unexpected GEM native accumulation metadata: '+kind)
+            rawunit = str(k('units')).strip()
+            if kind=='snow' and rawunit not in ('kg m**-2', 'kg m-2', 'kg/m2', 'kg/(m^2)'):
+                raise ValueError('unexpected GEM snow accumulation units')
         ni, nj = int(ec.codes_get(g, 'Ni')), int(ec.codes_get(g, 'Nj')); v = np.asarray(ec.codes_get_values(g), np.float32).reshape(nj, ni)
         la1 = ec.codes_get(g, 'latitudeOfFirstGridPointInDegrees'); la2 = ec.codes_get(g, 'latitudeOfLastGridPointInDegrees')
         lo1 = ec.codes_get(g, 'longitudeOfFirstGridPointInDegrees'); di = ec.codes_get(g, 'iDirectionIncrementInDegrees')
-        if expected_gem_precip is not None: un = 'kg m-2'
+        if expected_gem_accum is not None: un = 'kg m-2'
         else:
             try: un = str(ec.codes_get(g, 'units'))
             except Exception: un = ''
@@ -760,13 +773,14 @@ class DwdV1Source(DwdIconSource):
 class MscGemSource(OfficialBase):
     """GEM GDPS (MSC Datamart: dd.weather.gc.ca/{تاریخ}/WXO-DD/model_gdps/15km/{HH}/{hhh}/…) شبکهٔ منظم ۰٫۱۵°."""
     ROOT = 'https://dd.weather.gc.ca/'
-    PRECIP_ACCUM = 'Precip-Accum_Sfc'  # Native GDPS total since forecast initialization; not rolling 1/3/6-hour totals.
+    PRECIP_ACCUM = 'Precip-Accum_Sfc'
+    SNOW_ACCUM = 'Snow-Accum_Sfc'  # Native water mass since initialization, never a rolling 1/3/6h value.
     PAT = {'temperature_2m': r'^AirTemp_AGL-2m$', 'relative_humidity_2m': r'^RelativeHumidity_AGL-2m$', 'pressure_msl': r'^(Pressure_MSL|PressureMSL|MeanSeaLevelPressure|Pressure_MeanSeaLevel)$',
            'wind_u_component_10m': r'^WindU_AGL-10m$', 'wind_v_component_10m': r'^WindV_AGL-10m$', 'wind_gusts_10m': r'^WindGust.*AGL-10m$', 'cape': r'^CAPE_Sfc$',
            'total_column_integrated_water_vapour': r'^PrecipitableWater_(Sfc|EAtm)$'}
     LEVELS = (1000, 925, 850, 700, 500, 300, 250, 200)
     def __init__(s, dom, fs):
-        super().__init__(dom, fs); s._dir = None; s._names = {}; s._map = None
+        super().__init__(dom, fs); s._dir = None; s._names = {}; s._map = None; s._gem_cache_lock = threading.Lock(); s._gem_raw_proofs = {}; s._gem_raw_conflicts = set()
     def _cands(s):
         now = datetime.now(UTC); days = [(now - timedelta(days=k)).strftime('%Y%m%d') for k in (0, 1)]
         res = []
@@ -812,7 +826,7 @@ class MscGemSource(OfficialBase):
             if m: nm[m.group(1)] = f
         # ECCC lists the total precipitation grid at positive forecast leads, not at +000.
         # Keep ordinary field discovery at +000; never select a rolling total by filename order.
-        mp = {'precipitation': s.PRECIP_ACCUM}
+        mp = {'precipitation': s.PRECIP_ACCUM, 'snowfall_water_equivalent': s.SNOW_ACCUM}
         for var, pat in s.PAT.items():
             hit = [n for n in nm if re.match(pat, n)]
             if hit: mp[var] = hit[0]
@@ -828,35 +842,73 @@ class MscGemSource(OfficialBase):
         raw = http_bytes(f'{s._dir}{step:03d}/{run:%Y%m%d}T{run.hour:02d}Z_MSC_GDPS_{name}_LatLon0.15_PT{step:03d}H.grib2')
         if raw is None: return None
         try:
-            v, un = (decode_regular(raw, expected_gem_precip=(run,step)) if name == s.PRECIP_ACCUM
-                     else decode_regular(raw))
+            kind = {s.PRECIP_ACCUM: 'precip', s.SNOW_ACCUM: 'snow'}.get(name)
+            v, un = decode_regular(raw, expected_gem_accum=(run,step,kind) if kind else None)
         except Exception as e: log(f'  GEM رسمی: خواندن {name} گام {step} ناموفق ({type(e).__name__}: {e})'); return None
         if v.shape != (s.ny, s.nx):
             if not s.bad: s.bad = True; log(f'  ⚠ GEM رسمی: ابعاد {v.shape} با {(s.ny, s.nx)} فرق دارد؛ منبع رسمی کنار گذاشته شد')
             return None
         a = v[s.j0:s.j1, s.i0:s.i1].astype(np.float32)
         if un.strip() in ('m', 'm of water equivalent'): a = a * 1000.0
+        if kind and np.isfinite(a).all() and np.all(a>=-0.01):
+            # Immutable exact GRIB identity; not a hash of the quantized render.
+            with s._gem_cache_lock:
+                key=(run,kind,step); old=s._gem_raw_proofs.get(key); hv=hashlib.sha256(raw).hexdigest()
+                if old is not None and old!=hv: s._gem_raw_conflicts.add(key)
+                if key in s._gem_raw_conflicts:
+                    if kind=='snow': return None
+                else: s._gem_raw_proofs[key]=hv
         return a
+    def _accum_endpoint(s, run, kind, step):
+        if not isinstance(step,int) or not 0<=step<=240: return None
+        if step==0: return np.zeros((s.j1-s.j0,s.i1-s.i0),np.float32)
+        key=(run,kind,step)
+        with s._gem_cache_lock:
+            if key in s._cum: return s._cum[key]
+        a=s._field(run,step,s.PRECIP_ACCUM if kind=='precip' else s.SNOW_ACCUM)
+        if a is None or not np.isfinite(a).all() or np.any(a < -0.01): return None
+        a=np.maximum(a,0).astype(np.float32)
+        # The source cache is a bounded reuse optimization. Correctness never
+        # depends on its order; RunState keeps immutable verified time keys.
+        with s._gem_cache_lock:
+            s._cum[key]=a
+            while len(s._cum)>12: s._cum.pop(next(iter(s._cum)),None)
+        return a
+    def snow_endpoint_proof(s,run,step):
+        if step<=0 or getattr(s,'_run',None)!=run:return None
+        with s._gem_cache_lock:
+            ks=(run,'snow',step);kp=(run,'precip',step)
+            if ks in s._gem_raw_conflicts or kp in s._gem_raw_conflicts:return None
+            a=s._gem_raw_proofs.get(ks);p=s._gem_raw_proofs.get(kp)
+        return (a,p) if a is not None and p is not None else None
+    def snow_pair_endpoint(s,run,step):
+        if s._dir is None:return None
+        p=s._accum_endpoint(run,'precip',step);a=s._accum_endpoint(run,'snow',step)
+        return (a,p) if a is not None and p is not None and a.shape==p.shape and np.all(a<=p+0.01) else None
     def read(s, run, vt, names):
         from concurrent.futures import ThreadPoolExecutor
         step = int(round((vt - run).total_seconds() / 3600)); out = {}
-        if s._dir is None: return s._fallback(run, vt, names, out)
+        # Other variables retain the established Open-Meteo fallback. GEM snow
+        # is authoritative native cumulative data or explicitly unavailable.
+        fallback_names = [n for n in names if n != 'snowfall_water_equivalent']
+        if s._dir is None: return s._fallback(run, vt, fallback_names, out)
         mp = s._discover(run)
-        def cum(step_):
-            k = (run, 'tp', step_)
-            if k in s._cum: return s._cum[k]
-            a = s._field(run, step_, mp['precipitation'])
-            if a is not None: s._cum[k] = a
-            return a
-        def rain_interval():
-            if step <= 0: return None
-            prev = s._prev_step(step)
-            if prev == 0: return cum(step)  # Cumulative since start; +000 precipitation file is absent by design.
-            return s._interval(run, step, prev, cum)
+        def window(kind):
+            if step <= 0: return None, None
+            cur = s._accum_endpoint(run,kind,step); prev = s._prev_step(step)
+            if cur is None or prev is None or prev >= step: return None,cur
+            prior = s._accum_endpoint(run,kind,prev)
+            if prior is None: return None,cur
+            # Allow only sub-centimetre water packing differences; a large
+            # decrease is a source identity/coverage fault, not zero snow.
+            delta = cur-prior
+            if kind=='snow' and np.any(delta < -0.01): return None,None
+            return np.maximum(delta,0).astype(np.float32),cur
         try:
             with ThreadPoolExecutor(6) as ex:
-                futs = {n: ex.submit(s._field, run, step, mp[n]) for n in names if n in mp and n != 'precipitation'}
-                pf = ex.submit(rain_interval) if ('precipitation' in names and 'precipitation' in mp) else None
+                futs = {n: ex.submit(s._field, run, step, mp[n]) for n in names if n in mp and n not in ('precipitation','snowfall_water_equivalent')}
+                pf = ex.submit(window,'precip') if 'precipitation' in names else None
+                sf = ex.submit(window,'snow') if 'snowfall_water_equivalent' in names else None
                 for n, f in futs.items():
                     a = f.result()
                     if a is None: continue
@@ -866,15 +918,25 @@ class MscGemSource(OfficialBase):
                         p = int(n.split('_')[-1][:-3]); lo, hi = {1000: (-500, 500), 925: (400, 1100), 850: (1000, 1800), 700: (2500, 3300), 500: (4800, 6000), 300: (8500, 9800), 250: (9500, 11000), 200: (11000, 12500)}[p]
                         mval = float(np.nanmean(a)); a = a * 10.0 if (lo <= mval * 10 <= hi and not lo <= mval <= hi) else a
                     out[n] = a
-                interval = pf.result() if pf is not None else None
-                if interval is not None:
-                    out['precipitation'] = interval
-                    out['_cum_precip'] = cum(step)  # Preserve the official total when an earlier interval was unavailable.
+                p, cp = pf.result() if pf is not None else (None,None)
+                sn, cs = sf.result() if sf is not None else (None,None)
+                if p is not None:
+                    out['precipitation'] = p
+                    out['_cum_precip'] = cp
+                # Validate native solid water mass against the matching total
+                # precipitation. Do not clamp a corrupt raster into plausibility.
+                if cs is not None and cp is not None and cs.shape==cp.shape and np.all(cs<=cp+0.01):
+                    out['_cum_snow'] = cs
+                    out['_gem_snow_precip_endpoint'] = cp
+                    if sn is not None and p is not None and np.all(sn<=p+0.01): out['snowfall_water_equivalent'] = sn
+                elif step>0 and sf is not None:
+                    log(f'  GEM official snow +{step}h: withheld (missing/invalid native accumulation pair)')
         except Exception as e: log(f'  GEM رسمی: خطا در خواندن گام {step} ({type(e).__name__}: {e})')
         if 'wind_u_component_10m' in out and 'wind_v_component_10m' in out:
             u, v = out['wind_u_component_10m'], out['wind_v_component_10m']
             out.setdefault('wind_speed_10m', np.hypot(u, v).astype(np.float32)); out.setdefault('wind_direction_10m', ((270 - np.degrees(np.arctan2(v, u))) % 360).astype(np.float32))
-        s._note_fail(bool(out)); return s._fallback(run, vt, names, out)
+        s._note_fail(bool(out)); return s._fallback(run, vt, fallback_names, out)
+
 OFFICIAL_SRC = {'dwd_icon': DwdV1Source, 'cmc_gem_gdps_15km': MscGemSource}
 
 class MockSource(S3Source):
@@ -1160,7 +1222,8 @@ def render(region, field, sc_key, title, valid, run, model, unit, marker, cont=N
     d.text((14, 718), region.en, font=F_S, fill=(0, 0, 0))
     d.text((14, 736), f"{model['label']} {run:%H}z from {run:%Y-%m-%d/%H}z", font=F_S, fill=(0, 0, 0))
     lg = logo(); im.alpha_composite(lg, (W - lg.width - 8, 708))
-    d.text((W - lg.width - 16, 742), f"Data: {model['prov']} · Open-Meteo.com (CC BY 4.0)", font=F_XS, fill=(60, 60, 60), anchor='ra')
+    provenance = "Data: ECCC / MSC Datamart (GDPS)" if marker.get("src") == "eccc-gdps-snow-swe" else f"Data: {model['prov']} · Open-Meteo.com (CC BY 4.0)"
+    d.text((W - lg.width - 16, 742), provenance, font=F_XS, fill=(60, 60, 60), anchor='ra')
     if caption: d.text((W - lg.width - 16, 714), caption, font=F_XS, fill=(0, 0, 0), anchor='ra')
     if note: d.text((W - lg.width - 16, 728), note, font=F_XS, fill=(60, 60, 60), anchor='ra')
     rgb = np.array(im.convert('RGB'))
@@ -1302,6 +1365,20 @@ def slp_clim_at(R, d):
 
 # ---------------------------------------------------------------- پردازش یک اجرای یک مدل
 SFC_VARS = {'precipitation', 'snowfall_water_equivalent', 'temperature_2m', 'temperature_2m_max', 'temperature_2m_min', 'relative_humidity_2m'}
+def gem_bind_native_source(st, source):
+    """Admit exact-run official GEM on the same numerical grid, never swap the rain source."""
+    if st.model!='gem' or not isinstance(source,MscGemSource): return False
+    if source.bad or getattr(source,'_run',None)!=st.run or not source._dir: return False
+    if not source._dir.startswith(MscGemSource.ROOT) or '/WXO-DD/model_gdps/15km/' not in source._dir: return False
+    main=st.srcs.get('main')
+    keys=('lo0','la0','dx','dy','i0','i1','j0','j1')
+    if main is None or any(getattr(source,k,None)!=getattr(main,k,None) for k in keys): return False
+    # Existing data are immutable and validated by decoder; replacing only the discovery
+    # object refreshes _steps/_pos without invalidating already verified endpoint pairs.
+    if not getattr(source,'_steps',None): return False
+    st.gem_snow_src=source
+    return True
+
 class RunState:
     def __init__(s, model, run, srcs):
         s.model, s.run, s.srcs = model, run, srcs
@@ -1364,12 +1441,13 @@ class Uploader:
         s.sem = threading.BoundedSemaphore(36)              # r112: فشار برگشتی برای حالت تکی
         s.bsem = threading.BoundedSemaphore(int(os.environ.get('NWP_UP_BATCHQ', '3')))   # r114: حداکثر دسته‌های در صف
         s.cool_until = 0.0; s.fails = 0; s.deadline = None; s.down_since = None; s.dead = False; s.diag_done = False
-        s.putm = False; s.bn = 15; s.bb = 1_500_000; s.buf = {}; s.tl = threading.local(); s.reqs = 0
+        s.putm = False; s.bn = 15; s.bb = 1_500_000; s.buf = {}; s.tl = threading.local(); s.reqs = 0; s.gem_caps = frozenset()
     def _sess(s):
         import requests
         if getattr(s.tl, 'ss', None) is None: s.tl.ss = requests.Session()
         return s.tl.ss
     def _caps(s, r):
+        if isinstance(r, dict) and isinstance(r.get('caps'),list): s.gem_caps=frozenset(c for c in r['caps'] if isinstance(c,str))
         if not isinstance(r, dict) or 'putm' not in (r.get('caps') or []) or os.environ.get('NWP_UP_BATCH', '1') == '0': return
         L = r.get('lim') or {}; f = int(L.get('files') or 20); post = int(L.get('post') or 0); up = int(L.get('up') or 0)
         n = max(1, min(int(os.environ.get('NWP_UP_BATCH_N', '15')), f - 1 if f > 1 else 1))
@@ -1415,6 +1493,17 @@ class Uploader:
                 d = int(os.environ.get('NWP_UP_TESTD', '0')) or min(180, 10 * 2 ** min(f, 4)); s.cool_until = max(s.cool_until, time.time() + d)
                 log(f'  … خطای ارتباط با هاست ({str(e)[:120]}); مکث {d} ثانیه و تلاش دوباره'); time.sleep(1 + (hash((a, k, time.time())) % 5))
         return {}
+    def gem_call_once(s, action, js=None, data=None, files=None):
+        # No generic uploader retries for transactional snow: caller must first reconcile.
+        if not s.host or GEM_ATOMIC_CAP not in s.gem_caps or action not in ('gemSnowStatus','gemSnowCommit') or s.dead or (s.deadline and time.time()>s.deadline):return None
+        if time.time()<s.cool_until:return None
+        try:
+            time.sleep(float(os.environ.get('NWP_UP_GAP','0.4')))
+            with s.lock:s.reqs+=1
+            r=s._sess().post(f'{s.host}/nwp_upload.php?a={action}',json=js,data=data,files=files,headers={'X-Upload-Key':s.key},timeout=(10,30),allow_redirects=False)
+            j=r.json() if r.status_code in (200,409,422) else None
+            return j if isinstance(j,dict) else None
+        except Exception:return None
     def _flush(s, key):
         with s.lock:
             B = s.buf.pop(key, None)
@@ -1582,6 +1671,10 @@ class Engine:
         quantum_start = time.monotonic()
         start_done = st.done_i
         yielded = False
+        if mkey=='gem' and not s.a.mock:
+            # S is the freshly discovered official candidate when ECCC is available
+            # for this exact run. OM can remain the authoritative rain/main source.
+            gem_bind_native_source(st,S)
         for i, vt in enumerate(vts):
             if i <= st.done_i: continue
             if s.a.max_steps and i >= s.a.max_steps: break
@@ -1636,6 +1729,22 @@ class Engine:
             log(f'  {M["name"]} {rid}: bounded history pass; rediscovering newest run')
             return True
         complete = st.done_i >= len(vts) - 1 and meta.get('completed', True)
+        strict_run=mkey=='gem' and not s.a.mock and not s.sink_only and bool(s.up.host) and gem_runtime.active(rid)
+        if strict_run:
+            # Only normal tick, only this exact run; this path never calls Engine.step.
+            native=getattr(st,'gem_snow_src',None)
+            if native is not None and GEM_ATOMIC_CAP in s.up.gem_caps:
+                rt=getattr(st,'gem_atomic_runtime',None)
+                if rt is None and time.monotonic()>=getattr(st,'gem_bank_next',0):
+                    st.gem_bank_next=time.monotonic()+300
+                    try:
+                        b=gem_runtime.load_pinned_bank(sys.modules[__name__],s.up.host,get=s.up._sess().get,bank_path=os.path.join(HERE,'gem_snow_bank_pin.json'))
+                        if b is not None:st.gem_atomic_runtime=rt=gem_runtime.Runtime(sys.modules[__name__],s,st,*b,AtomicSnowClient(s.up.gem_call_once,s.up.gem_caps))
+                    except Exception:rt=None
+                if rt is not None:
+                    rt.discover(native._steps,in_shard); made+=rt.work(limit=4,budget_s=25)
+                complete=complete and rt is not None and max(native._steps or {0:0})>=240 and rt.complete()
+            else:complete=False
         if complete and not getattr(st, 'ended', False) and not s.sink_only:
             if not vts:
                 return made > 0
@@ -1661,6 +1770,7 @@ class Engine:
         want_all = (lead % 3 == 0 and lead <= 120) or lead % 6 == 0
         mine = [p for p, P in PARAMS.items() if mkey in P['models']]
         D = {}
+        if mkey=='gem': st.gem_snow_failed_this_step=set()
         sh_mine = [p for p in mine if in_shard(p)]
         for name, src in st.srcs.items():
             vars_ = needed_vars(mkey, sh_mine or mine, 'all' if want_all else 'acc')
@@ -1686,18 +1796,33 @@ class Engine:
         for name, d in D.items():
             if name == 'upper': continue
             cp_off = d.pop('_cum_precip', None); cs_off = d.pop('_cum_snow', None)      # r132: تجمعی مستقیم منبع رسمی
+            gem_cp = d.pop('_gem_snow_precip_endpoint',None)
             p = d.get('precipitation'); sn = d.get('snowfall_water_equivalent')
             if p is None: continue
-            if sn is None: sn = p * snow_frac_t(d['temperature_2m']) if 'temperature_2m' in d else np.zeros_like(p)
+            strict_gem = mkey == 'gem' and not s.a.mock
+            if not strict_gem and sn is None: sn = p * snow_frac_t(d['temperature_2m']) if 'temperature_2m' in d else np.zeros_like(p)
             c = st.cum[name]
             if i == 0 or c['precip'] is None: c['precip'] = np.zeros_like(p); c['snow'] = np.zeros_like(p)
-            if i > 0: c['precip'] = c['precip'] + np.nan_to_num(np.maximum(p, 0)); c['snow'] = c['snow'] + np.nan_to_num(np.maximum(sn, 0))
+            if i > 0:
+                c['precip'] = c['precip'] + np.nan_to_num(np.maximum(p, 0))
+                if not strict_gem: c['snow'] = c['snow'] + np.nan_to_num(np.maximum(sn, 0))
             if i > 0 and cp_off is not None and cp_off.shape == c['precip'].shape:
                 sm = float(np.nanmean(c['precip'])); ref = float(np.nanmean(cp_off))
                 if lead % 24 == 0 or abs(sm - ref) > 0.15 * max(ref, 1.0) + 0.3: log(f'  [{mkey}/{name}] تجمعی +{lead}h: رسمی(TOT_PREC) میانگین {ref:.2f} · بیشینه {np.nanmax(cp_off):.1f} mm | مجموع بازه‌ها میانگین {sm:.2f} · بیشینه {np.nanmax(c["precip"]):.1f} mm' + ('  ⚠ مغایرت؛ مقدار رسمی استفاده شد' if abs(sm - ref) > 0.15 * max(ref, 1.0) + 0.3 else ''))
                 c['precip'] = np.nan_to_num(cp_off).astype(np.float32)
-                if cs_off is not None and cs_off.shape == c['snow'].shape: c['snow'] = np.nan_to_num(np.minimum(cs_off, cp_off)).astype(np.float32)
-            st.hist[name][vt] = (c['precip'].copy(), c['snow'].copy())
+                if not strict_gem and cs_off is not None and cs_off.shape == c['snow'].shape: c['snow'] = np.nan_to_num(np.minimum(cs_off, cp_off)).astype(np.float32)
+            if strict_gem:
+                # Only the exact native same-run endpoint, validated as a pair
+                # in MscGemSource. Missing snow never becomes rain, a zero or stale data.
+                c['snow'] = np.zeros_like(p) if lead == 0 else (cs_off if isinstance(st.srcs[name], MscGemSource) and cs_off is not None and cs_off.shape==p.shape else None)
+                if c['snow'] is None:
+                    d.pop('snowfall_water_equivalent', None)
+                elif lead==0 or (gem_cp is not None and gem_cp.shape==c['snow'].shape):
+                    if not hasattr(st,'gem_snow_native'): st.gem_snow_native={}
+                    # Keep the two native endpoints together; never substitute cumulative
+                    # precipitation from OM or from a different run into this contract.
+                    st.gem_snow_native[(name,vt)]=(c['snow'],np.zeros_like(p) if lead==0 else gem_cp)
+            st.hist[name][vt] = (c['precip'].copy(), None if c['snow'] is None else c['snow'].copy())
             if i > 0 and lead % 24 == 0 and cp_off is None: log(f'  [{mkey}/{name}] تجمعی بارش +{lead}h: میانگین {np.nanmean(c["precip"]):.2f} · بیشینه {np.nanmax(c["precip"]):.1f} mm   (برای بررسی با منبع بیرونی)')
             if 'temperature_2m' in d and (mkey in ('ecmwf', 'gfs', 'gem') or MM_ON):
                 st.tser[name][vt] = (d['temperature_2m'], d.get('temperature_2m_max', d['temperature_2m']), d.get('temperature_2m_min', d['temperature_2m']), dt_h)
@@ -1711,6 +1836,7 @@ class Engine:
             for pid in sh_mine:
                 P = PARAMS[pid]
                 if P['kind'] == 'sec': continue
+                if mkey=='gem' and P.get('var')=='snow' and not s.sink_only and s.up.host and not s.a.mock and gem_runtime.active(run.strftime('%Y%m%d%H')):continue
                 if s.sink_only and not (s.mm and pid in s.mm.pmm): continue                     # نقشه‌های ثانویه پایین‌تر (sec_step) ساخته می‌شوند
                 if P.get('me_only') and rk not in ('me', 'eu'): continue
                 if rk == 'eu' and pid not in EU_PIDS: continue
@@ -1726,7 +1852,7 @@ class Engine:
                 field, extra = out
                 if s.mm and rk in ('iran', 'fars', 'me'): s.mm.sink(mkey, rk, pid, run, vt, field, extra)
                 if s.sink_only: continue                         # r115: فقط برای مالتی‌مدل؛ نقشهٔ تک‌مدل را job مدل می‌سازد
-                if P.get('skip_empty') and not (np.nanmax(field) >= 0.1): continue
+                if P.get('skip_empty') and not (mkey=='gem' and P.get('var')=='snow') and not (np.nanmax(field) >= 0.1): continue
                 display_field = None # Only direct temperature presentation, never the numeric field.
                 if pid in DIRECT_TEMPERATURE_IDS and P['sc'] == 'temp':
                     try:
@@ -1765,6 +1891,8 @@ class Engine:
                 sc = styles.SC[P['sc']]
                 mk = dict(v=1, p=pid, m=M['name'], r=f'{run:%Y%m%d%H}', t=f'{vt:%Y%m%d%H}', g=rk, h=P.get('h', 0) if P['kind'] == 'win' else (24 * P.get('win_d', 1) if P['kind'] == 'day' else 0),
                           s=P['sc'], u=P['unit'], n=P['fa'], e=edges_txt(sc['edges']))
+                if mkey == 'gem' and P.get('var') == 'snow' and not s.a.mock:
+                    mk['src'] = 'eccc-gdps-snow-swe'
                 if P.get('wv'): mk['wv'] = P['wv']
                 if pid == 't2m' and getattr(R, '_dem150_admitted', False): mk['dg'] = dem150.CANARY_MARK
                 if pid == 't2m' and getattr(R, '_dem150_used', False): mk['dv'] = 'dem150-v1'
@@ -1920,30 +2048,65 @@ class Engine:
             if lead > P['maxlead']: return False
             if P['h'] >= 48:                                  # ۴۸ و ۱۲۰ ساعته: پایان هر روز ساعت ۰۶ UTC (۰۹:۳۰ ایران)
                 t0 = vt - timedelta(hours=P['h'])
-                return vt.hour == 6 and lead >= P['h'] and (t0 == st.run or t0 in st.hist['main'])
+                return vt.hour == 6 and lead >= P['h'] and (t0 == st.run or t0 in st.hist['main'] or (st.model=='gem' and P['var']=='snow' and not s.a.mock))
             if lead % P['every']: return False
             if P['h'] == 0: return lead > 0
             if lead < P['h']: return False
             t0 = vt - timedelta(hours=P['h'])
             if P['h'] in (1, 3, 6) and dt_h > P['h'] + 1e-6: return False
-            return t0 == st.run or t0 in st.hist['main']
+            return t0 == st.run or t0 in st.hist['main'] or (st.model=='gem' and P['var']=='snow' and not s.a.mock)
         if P['kind'] == 'day':
             return vt.hour == 18 and lead >= 24
         return want_all
 
     def acc(s, st, name, var, vt, h):
+        strict_gem = st.model=='gem' and var=='snow' and not s.a.mock
+        if strict_gem:
+            if name!='main':return None
+            source=getattr(st,'gem_snow_src',None)
+            if source is None:
+                gem_bind_native_source(st,st.srcs.get(name))
+                source=getattr(st,'gem_snow_src',None)
+            if source is None or getattr(source,'_run',None)!=st.run:return None
+            if not hasattr(st,'gem_snow_native'): st.gem_snow_native={}
+            if not hasattr(st,'gem_snow_failed_this_step'): st.gem_snow_failed_this_step=set()
+            def get(t):
+                key=(name,t);sec=(t-st.run).total_seconds()
+                if sec<0 or sec>240*3600 or sec%3600: return None
+                pair=st.gem_snow_native.get(key)
+                if pair is not None:return pair
+                if key in st.gem_snow_failed_this_step:return None
+                pair=source.snow_pair_endpoint(st.run,int(sec//3600))
+                if pair is not None:st.gem_snow_native[key]=pair
+                else:st.gem_snow_failed_this_step.add(key)
+                return pair
+            c1=get(vt)
+            if c1 is None:return None
+            if h==0:return c1[0]
+            c0=get(vt-timedelta(hours=h))
+            if c0 is None:return None
+            delta=c1[0]-c0[0];total=c1[1]-c0[1]
+            # Packing roundoff may be tiny at both endpoints; a larger negative
+            # difference or solid water exceeding total water is a source fault.
+            if np.any(delta < -0.01) or np.any(total < -0.01) or np.any(delta > total+0.02):return None
+            return np.maximum(delta,0).astype(np.float32)
         Hh = st.hist[name]
         if vt not in Hh: return None
         c1 = Hh[vt][0 if var == 'precip' else 1]
+        if c1 is None: return None
         if h == 0: return c1
         t0 = vt - timedelta(hours=h)
         if t0 == st.run: return c1
         if t0 not in Hh: return None
-        return c1 - Hh[t0][0 if var == 'precip' else 1]
+        c0 = Hh[t0][0 if var == 'precip' else 1]
+        if c0 is None: return None
+        return c1 - c0
 
     def blend(s, st, R, name_field):
         """ICON: ICON-EU (۷ کیلومتر) در محدودهٔ خودش، ICON جهانی در بقیه؛ نوار ۱ درجه‌ای برای اتصال نرم مقدار (نه رنگ)."""
-        g = name_field('main'); out = R.interp(st.srcs['main'], g)
+        g = name_field('main')
+        if g is None: return None
+        out = R.interp(st.srcs['main'], g)
         if 'hires' in st.srcs:
             h = name_field('hires')
             if h is not None:
