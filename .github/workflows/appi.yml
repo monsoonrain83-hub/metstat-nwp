@@ -78,8 +78,8 @@ jobs:
       METSTAT_APPI_ENABLED: "1"
       METSTAT_APPI_RELEASE_APPROVED: "1"
       # Exact reader approved for compressed APPI; update only with a verified compatible UI release.
-      METSTAT_APPI_READER_ASSET: "ms_online_fars_roads_obs_r6_appi_fast_gem_snowv_labels_r3_hold_8a07dcd5da65886f.js"
-      METSTAT_APPI_READER_SHA256: "8a07dcd5da65886f6d96e05ef95117e73c07783a3611c7b6c8d9b8112541b80c"
+      METSTAT_APPI_READER_ASSET: "ms_online_fars_roads_obs_r6_appi_fast_gem_snowv_labels_r3_hold_prefs_v1_96a4e77bccbf8510.js"
+      METSTAT_APPI_READER_SHA256: "96a4e77bccbf8510e52aac5aaa05d10398d640fcff4f158f5480f9cadebb4b0e"
       MX_HOST: ${{ secrets.MX_HOST }}
       MX_KEY: ${{ secrets.MX_KEY }}
     steps:
