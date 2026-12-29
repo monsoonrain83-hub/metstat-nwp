@@ -78,8 +78,8 @@ jobs:
       METSTAT_APPI_ENABLED: "1"
       METSTAT_APPI_RELEASE_APPROVED: "1"
       # Exact reader approved for compressed APPI; update only with a verified compatible UI release.
-      METSTAT_APPI_READER_ASSET: "ms_online_pxcat_r2_78332b552be3fb24.js"
-      METSTAT_APPI_READER_SHA256: "78332b552be3fb24bc9f1300dec80e1dd5e435e843c93943e8aa6765d9809231"
+      METSTAT_APPI_READER_ASSET: "ms_online_terrain_me_pxcat_r3_18f58edbd6c83ca9.js"
+      METSTAT_APPI_READER_SHA256: "18f58edbd6c83ca9ea82c0707995c1123d5d0337a034c52aff8bb1b7706ed2f1"
       MX_HOST: ${{ secrets.MX_HOST }}
       MX_KEY: ${{ secrets.MX_KEY }}
     steps:
