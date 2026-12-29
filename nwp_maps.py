@@ -24,6 +24,7 @@ from icon_end_gate import inspect_pacc_completion, MODEL_HORIZONS
 from synoptic_marks import contour_marks, draw_marks
 from temperature_display import DIRECT_TEMPERATURE_IDS, temperature_plot_field
 import dem150_candidate as dem150
+import dem150_regional_v2 as dem150v2
 import gem_snow_runtime as gem_runtime
 from gem_snow_atomic_client import AtomicSnowClient, CAPABILITY as GEM_ATOMIC_CAP
 styles.SC.update(secondary.SECSC)
@@ -1006,6 +1007,7 @@ class Region:
         s.overlay = ov
         s._idx = {}
         s._dem150 = dem150.load(s, ASSETS, log)
+        s._dem150_v2 = dem150v2.load(s, ASSETS, log)
     def slope(s):
         """شیب ناهمواری (درجه) روی شبکهٔ منطقه از DEM؛ بیرون از DEM = NaN."""
         if getattr(s, '_slope', None) is None:
@@ -1663,7 +1665,9 @@ class Engine:
                 s.state[mkey] = st
             st.have = set(r.get('have', []))
             if s.up.host:
-                st._dem150_canary_allowed = 't2m' in PARAMS and in_shard('t2m') and dem150.admit_hosted(st, s.regions.get('fars'), s.up.host, r, FORCE or s.sink_only, log)
+                st._dem150_canary_allowed = 't2m' in PARAMS and in_shard('t2m') and not (dem150v2.enabled() and rid >= dem150v2.CUTOFF) and dem150.admit_hosted(st, s.regions.get('fars'), s.up.host, r, FORCE or s.sink_only, log)
+            if dem150v2.enabled() and 't2m' in PARAMS and in_shard('t2m') and not s.a.mock and not s.sink_only:
+                st._dem150_v2_modes = {rk: dem150v2.admit(st, R, s.up.host, r, FORCE, log) for rk, R in s.regions.items() if rk in dem150v2.PINS}
             if FORCE and (mkey, rid) not in FORCED:                    # r58: بازسازی اجباری فقط یک‌بار برای هر (مدل، ران)؛ بدون آن نقشه‌های موجود روی هاست دوباره ساخته نمی‌شوند
                 FORCED.add((mkey, rid)); log(f'  ⟳ بازسازی اجباری: {len(st.have)} نقشهٔ موجود دوباره ساخته و جایگزین می‌شود'); st.have = set()
             log(f'▶ {M["name"]} اجرای {rid}: {len(vts)} گام زمانی، {len(st.have)} نقشه از قبل روی هاست')
@@ -1844,19 +1848,26 @@ class Engine:
                 if not job: continue
                 fname = f'{rk}/{pid}_{vt:%Y%m%d%H}.' + ('webp' if rk in ('me', 'eu') else 'png')
                 if fname in st.have: continue
+                terrain_mode = dem150v2.mode(st, R, pid) if not s.a.mock and not s.sink_only else 'off'
+                if terrain_mode == 'hold': continue
                 try:
                     out = s.make(P, pid, st, D, R, vt, lead, dt_h)
                 except Exception as e:
                     log(f'  ! {M["name"]} {pid} {vt:%Y%m%d%H}: {e}'); continue
                 if out is None: continue
                 field, extra = out
-                if s.mm and rk in ('iran', 'fars', 'me'): s.mm.sink(mkey, rk, pid, run, vt, field, extra)
+                if terrain_mode == 'v2' and not getattr(R, '_dem150_v2_used', False): continue
+                if s.mm and rk in ('iran', 'fars', 'me'):
+                    s.mm.sink(mkey, rk, pid, run, vt, R._dem150_v2_legacy if terrain_mode == 'v2' else field, extra)
                 if s.sink_only: continue                         # r115: فقط برای مالتی‌مدل؛ نقشهٔ تک‌مدل را job مدل می‌سازد
                 if P.get('skip_empty') and not (mkey=='gem' and P.get('var')=='snow') and not (np.nanmax(field) >= 0.1): continue
                 display_field = None # Only direct temperature presentation, never the numeric field.
                 if pid in DIRECT_TEMPERATURE_IDS and P['sc'] == 'temp':
                     try:
                         display_field = temperature_plot_field(pid, P, st, D, R, vt, field, temp_display_cache, temp_display_reasons)
+                        if terrain_mode == 'v2':
+                            legacy_display = temperature_plot_field(pid, P, st, D, R, vt, R._dem150_v2_legacy, temp_display_cache, temp_display_reasons)
+                            display_field = np.where(R._dem150_v2[1], display_field, legacy_display)
                     except Exception as e:
                         reason = 'exception:' + type(e).__name__
                         temp_display_reasons[reason] = temp_display_reasons.get(reason, 0) + 1
@@ -1896,6 +1907,7 @@ class Engine:
                 if P.get('wv'): mk['wv'] = P['wv']
                 if pid == 't2m' and getattr(R, '_dem150_admitted', False): mk['dg'] = dem150.CANARY_MARK
                 if pid == 't2m' and getattr(R, '_dem150_used', False): mk['dv'] = 'dem150-v1'
+                if terrain_mode == 'v2': mk.update(dg=dem150v2.MARK, dv=dem150v2.VERSION)
                 title = P['en']
                 if P['kind'] == 'win' and P['h'] == 0: title += f', {lead}h'
                 png = render(R, field if display_field is None else display_field, P['sc'], title, vt, run, M, P['unit'], mk, **{k_: v_ for k_, v_ in extra.items() if k_ != 'hl'})
@@ -2122,8 +2134,12 @@ class Engine:
         zm = R.interp(src, hs) if hs is not None else R.smooth_dem(src.dx)   # بدون فایل ارتفاع مدل: DEM هموارشده به اندازهٔ سلول مدل
         w = np.where(np.isnan(R.dem), 0, 1) if full else R.taper
         legacy = T + w * T_LAPSE * (zm - np.nan_to_num(R.dem))
-        if allow_dem150 and not full and hs is not None and dem150.active(st, R, "temp", dem150_product):
-            return dem150.temp_canary(legacy, T, zm, R, T_LAPSE, log)
+        if allow_dem150 and not full and hs is not None:
+            terrain_mode = dem150v2.mode(st, R, dem150_product) if not s.a.mock and not s.sink_only else "off"
+            if terrain_mode == "v2":
+                return dem150v2.apply(legacy, T, zm, R, T_LAPSE, log)
+            if terrain_mode == "off" and st.model == "ecmwf" and R.key == "fars" and dem150_product == "t2m" and dem150.active(st, R, "temp", dem150_product):
+                return dem150.temp_canary(legacy, T, zm, R, T_LAPSE, log)
         return legacy
 
     def zpair(s, st, R, full=False):
@@ -2173,7 +2189,9 @@ class Engine:
 
     def make(s, P, pid, st, D, R, vt, lead, dt_h):
         R._dem150_used = False
-        R._dem150_admitted = pid == 't2m' and getattr(st, '_dem150_canary_allowed', False) and dem150.active(st, R, 'temp', pid)
+        R._dem150_v2_used = False
+        R._dem150_v2_legacy = None
+        R._dem150_admitted = pid == 't2m' and st.model == 'ecmwf' and R.key == 'fars' and dem150v2.mode(st, R, pid) == 'off' and getattr(st, '_dem150_canary_allowed', False) and dem150.active(st, R, 'temp', pid)
         mkey = st.model; d = D.get('main', {}); src = st.srcs['main']
         I = lambda a, order=1: R.interp(src, a, order)
         if R.key == 'me' and pid.startswith('tanom'):                    # اقلیم ایستگاهی فقط روی کادر ایران تعریف است
