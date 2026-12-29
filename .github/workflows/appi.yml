@@ -78,8 +78,8 @@ jobs:
       METSTAT_APPI_ENABLED: "1"
       METSTAT_APPI_RELEASE_APPROVED: "1"
       # Exact reader approved for compressed APPI; update only with a verified compatible UI release.
-      METSTAT_APPI_READER_ASSET: "ms_online_scalar_registry_regionclip_r5_1_2b26eb7162746132.js"
-      METSTAT_APPI_READER_SHA256: "2b26eb7162746132b16da376e078ba7a9308daa6959941e5a8deec5c0e1b6023"
+      METSTAT_APPI_READER_ASSET: "ms_online_scalar_regionclip_r6_immutable_c58e48757b1d103f.js"
+      METSTAT_APPI_READER_SHA256: "c58e48757b1d103faceae25b6b47c4bf4b27aefaa50e877900cba48645a940b9"
       MX_HOST: ${{ secrets.MX_HOST }}
       MX_KEY: ${{ secrets.MX_KEY }}
     steps:
