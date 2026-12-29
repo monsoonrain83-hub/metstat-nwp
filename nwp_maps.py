@@ -25,6 +25,7 @@ from synoptic_marks import contour_marks, draw_marks
 from temperature_display import DIRECT_TEMPERATURE_IDS, temperature_plot_field
 import dem150_candidate as dem150
 import dem150_regional_v2 as dem150v2
+import terrain_me_client as terrain_me
 import gem_snow_runtime as gem_runtime
 from gem_snow_atomic_client import AtomicSnowClient, CAPABILITY as GEM_ATOMIC_CAP
 styles.SC.update(secondary.SECSC)
@@ -413,6 +414,7 @@ class S3Source:
                         except Exception as e_: log(f'  ⚠ ecmwf_ifs: تشخیص جهت شبکه خطا داد ({type(e_).__name__}: {e_})')
                     if getattr(s, 'orient', None):
                         la_t, lo_t = s._oct_tgt(); out[n] = s._oct_grid(c, s.orient[0], s.orient[1], la_t, lo_t)
+                        if n=='temperature_2m' and getattr(s,'_terrain_capture',False):terrain_me.read_capture(s,run,vt,shp,out[n])
                     continue
                 if shp != (s.ny, s.nx) and len(shp) == 2 and not getattr(s, 'bad', False) and not getattr(s, 'adapted', False) and s.dom == 'ecmwf_ifs':
                     # شبکهٔ واقعی ecmwf_ifs: منظم و جهانی فرض می‌شود (lon از -180، lat از -90 تا 90)؛ هندسه از روی ابعاد واقعی فایل بازسازی می‌شود
@@ -452,6 +454,7 @@ class S3Source:
                 node = r.get_child_by_index(0)
             if s.dom == 'ecmwf_ifs' and tuple(node.shape) == (1, 6599680):
                 if not getattr(s, 'orient', None): s._hsurf = None; return None
+                if getattr(s,'_terrain_capture',False):terrain_me.hsurf_capture(s,node)
                 la_t, lo_t = s._oct_tgt(); a = s._oct_grid(node, s.orient[0], s.orient[1], la_t, lo_t)
             else: a = np.asarray(node[s.j0:s.j1, s.i0:s.i1], dtype=np.float32)
             a[a < -100] = 0; s._hsurf = a
@@ -1699,6 +1702,7 @@ class Engine:
                     return False
                 s.state[mkey] = st
             st.have = set(r.get('have', []))
+            st._terrain_me_admitted=terrain_me.admit(st,s,r,FORCE) and in_shard('t2m')
             if s.up.host:
                 st._dem150_canary_allowed = 't2m' in PARAMS and in_shard('t2m') and not (dem150v2.enabled() and rid >= dem150v2.CUTOFF) and dem150.admit_hosted(st, s.regions.get('fars'), s.up.host, r, FORCE or s.sink_only, log)
             if dem150v2.enabled() and 't2m' in PARAMS and in_shard('t2m') and not s.a.mock and not s.sink_only:
@@ -1806,6 +1810,7 @@ class Engine:
         D = {}
         if mkey=='gem': st.gem_snow_failed_this_step=set()
         sh_mine = [p for p in mine if in_shard(p)]
+        if terrain_me.selected(st,s,force=FORCE) and 't2m' in sh_mine:st.srcs['main']._terrain_capture=True
         for name, src in st.srcs.items():
             vars_ = needed_vars(mkey, sh_mine or mine, 'all' if want_all else 'acc')
             if name == 'upper':
@@ -1890,6 +1895,25 @@ class Engine:
                 if s.mm and rk in ('iran', 'fars', 'me'):
                     s.mm.sink(mkey, rk, pid, run, vt, R._dem150_v2_legacy if terrain_mode == 'v2' else field, extra)
                 if s.sink_only: continue                         # r115: فقط برای مالتی‌مدل؛ نقشهٔ تک‌مدل را job مدل می‌سازد
+                if rk=='me' and pid=='t2m' and terrain_me.selected(st,s,lead,force=FORCE):
+                    # Target is withheld on uncertainty; other products continue without changes.
+                    try:
+                        if not s.up.host or terrain_me.CAP not in s.up.gem_caps:raise ValueError('pair capability')
+                        pts,crc=terrain_me.pinned_bank(sys.modules[__name__],s.up,os.path.join(HERE,'gem_snow_bank_pin.json'))
+                        candidate,support,proof=terrain_me.compute(R,st.srcs['main'],D,st,vt,S3Source,ASSETS)
+                        before=temperature_plot_field(pid,P,st,D,R,vt,field,temp_display_cache,temp_display_reasons)
+                        after=temperature_plot_field(pid,P,st,D,R,vt,candidate,temp_display_cache,temp_display_reasons)
+                        if before is None or after is None or not np.array_equal(before[~support],after[~support],equal_nan=True):raise ValueError('display invariant')
+                        if not np.array_equal(candidate[~support].view('u4'),field[~support].view('u4')):raise ValueError('old outside invariant')
+                        png,_=render_me(R,after,'temp');val=id_points.encode(candidate,pts,crc)
+                        _,_,decoded=id_points.decode(val);samples=id_points.sample(candidate,pts)
+                        if np.nanmax(abs(decoded-samples))>.05001 or not np.array_equal(np.isfinite(decoded),np.isfinite(samples)):raise ValueError('value verification')
+                        revision=hashlib.sha256(open(__file__,'rb').read()).hexdigest()
+                        if terrain_me.publish(s.up,run,vt,lead,png,val,proof,revision,log):
+                            st.have.add(fname);made+=1;log('DEM150 ME atomic pair verified')
+                        else:log('DEM150 ME pair HOLD: unresolved commit or unavailable capability')
+                    except Exception as e:log('DEM150 ME pair HOLD: '+type(e).__name__)
+                    continue
                 if P.get('skip_empty') and not (mkey=='gem' and P.get('var')=='snow') and not (np.nanmax(field) >= 0.1): continue
                 display_field = None # Only direct temperature presentation, never the numeric field.
                 if pid in DIRECT_TEMPERATURE_IDS and P['sc'] == 'temp':
