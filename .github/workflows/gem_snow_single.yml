@@ -7,6 +7,11 @@ on:
         required: true
         type: boolean
         default: false
+      wait_for_fresh_owner_quota:
+        description: "Opt-in wait for fresh private owner cPanel quota snapshot after rendering (only approved exact frame)"
+        required: true
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -14,7 +19,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   one:
-    if: ${{ inputs.approve_absent_current_frame == true }}
+    if: ${{ github.ref == 'refs/heads/review-gem-snow24-strict-20261229' && inputs.approve_absent_current_frame == true && inputs.wait_for_fresh_owner_quota == true }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -30,6 +35,7 @@ jobs:
           MX_HOST: ${{ secrets.MX_HOST }}
           MX_KEY: ${{ secrets.MX_KEY }}
           METSTAT_GEM_SINGLE_CONFIRM: "2026122900:me:snow24:24"
+          METSTAT_GEM_SINGLE_WAIT_QUOTA: "1"
           METSTAT_DEM150_RAIN_MODELS: ""
           NWP_FORCE: "0"
         run: python gem_snow_one_frame.py --run 2026122900 --approve-one-frame 2026122900:me:snow24:24
