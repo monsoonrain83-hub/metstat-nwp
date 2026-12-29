@@ -1,35 +1,44 @@
-name: GEM current 29Dec00 single snow24 frame
+name: GEM read-only capacity diagnostic (isolated branch only)
 on:
   workflow_dispatch:
     inputs:
       approve_absent_current_frame:
-        description: "Publish only absent current GEM 2026122900 ME snow24 +24, no other changes"
+        description: "DO NOT publish; must remain false. Capacity diagnostic only."
         required: true
         type: boolean
         default: false
 permissions:
   contents: read
 concurrency:
-  group: gem-snow-single-2026122900-me-snow24-24
+  group: gem-capacity-diagnostic-20261229
   cancel-in-progress: false
 jobs:
-  one:
-    if: ${{ inputs.approve_absent_current_frame == true }}
+  probe:
+    if: ${{ github.ref == 'refs/heads/review-gem-capacity-20261229' && inputs.approve_absent_current_frame == false }}
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 2
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-      - name: install
-        run: pip install -r requirements.txt
-      - name: One fixed native frame, no ordinary publisher
+      - name: Single read-only authenticated diagnostic; no map publication
         env:
           MX_HOST: ${{ secrets.MX_HOST }}
           MX_KEY: ${{ secrets.MX_KEY }}
-          METSTAT_GEM_SINGLE_CONFIRM: "2026122900:me:snow24:24"
-          METSTAT_DEM150_RAIN_MODELS: ""
-          NWP_FORCE: "0"
-        run: python gem_snow_one_frame.py --run 2026122900 --approve-one-frame 2026122900:me:snow24:24
+        run: |
+          python - <<'PY'
+          import os, urllib.request, json, time
+          host=os.environ['MX_HOST'].rstrip('/')
+          key=os.environ['MX_KEY']
+          if host != 'https://wtafkik.ir/online' or not key or key=='CHANGE-ME':raise SystemExit('wrong host or missing auth')
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*a,**k): return None
+          rq=urllib.request.Request(host+'/nwp_upload.php?a=gemCapacityProbe',data=b'',method='POST',headers={'X-Upload-Key':key,'Accept':'application/json'})
+          try:
+              with urllib.request.build_opener(NoRedirect).open(rq,timeout=12) as res:
+                  raw=res.read(2049)
+                  if res.status!=200 or len(raw)>2048:raise ValueError('response bounds')
+              j=json.loads(raw)
+              if j.get('ok') is not True or j.get('scope')!='gem-capacity-diagnostic-v1' or j.get('admission') is not False or type(j.get('observed_epoch')) is not int or abs(j['observed_epoch']-time.time())>120:raise ValueError('invalid diagnostic')
+              for name in ('native_mb','physical_df_mb'):
+                  if j.get(name) is not None and (type(j[name]) is not int or j[name]<0):raise ValueError('invalid capacity')
+              print(json.dumps({k:j.get(k) for k in ('scope','observed_epoch','native_mb','physical_df_mb','physical_available','admission')}))
+          except Exception as e:raise SystemExit('diagnostic unavailable: '+type(e).__name__)
+          PY
