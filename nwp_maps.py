@@ -2271,6 +2271,8 @@ class Engine:
         if P['kind'] == 'day':
             ser = st.tser['main']; wd = P.get('win_d', 1); ts = sorted(t for t in ser if vt - timedelta(hours=24 * wd) < t <= vt)
             if len(ts) < 3 * wd: return None
+            native_valid = None
+            native_daily = None
             if mkey == 'ecmwf' and ((R.key in ('iran', 'fars') and pid in ('tmax', 'tmin')) or
                                    (R.key == 'me' and pid in ('tmax', 'tmin', 'tmaxr', 'tminr'))):
                 # Native 3-hour intervals through +144h, then 6-hour intervals.
@@ -2278,21 +2280,46 @@ class Engine:
                 expected = [(st.run + timedelta(hours=h), 3 if h <= 144 else 6)
                             for h in (*range(3, min(lead, 144) + 1, 3), *range(150, lead + 1, 6))
                             if vt - timedelta(hours=24) < st.run + timedelta(hours=h) <= vt]
-                j = 4 if pid in ('tmax', 'tmaxr') else 5
                 if (not expected or expected[-1][0] != vt or
                     expected[0][0] - timedelta(hours=expected[0][1]) != vt - timedelta(hours=24) or
                     ts != [t for t, _ in expected] or
-                    any(len(ser[t]) < 6 or ser[t][3] != step or not ser[t][j] for t, step in expected)): return None
+                    any(len(ser[t]) < 6 or ser[t][3] != step or not ser[t][4] or not ser[t][5]
+                        or ser[t][1] is None or ser[t][2] is None for t, step in expected)): return None
+                high_fields = [np.asarray(ser[t][1]) for t in ts]
+                low_fields = [np.asarray(ser[t][2]) for t in ts]
+                shape = high_fields[0].shape
+                if len(shape) != 2 or not all(v.shape == shape for v in high_fields + low_fields): return None
+                hi = np.stack(high_fields); lo = np.stack(low_fields)
+                finite = np.isfinite(hi) & np.isfinite(lo)
+                daily_high = np.max(hi, axis=0); daily_low = np.min(lo, axis=0)
+                native_valid = np.all(finite, axis=0) & (daily_low <= daily_high)
+                # Small interval inversions can arise from source packing; report, never clamp or discard solely for them.
+                if getattr(st, '_ec_day_diag_vt', None) != vt:
+                    inverted = finite & (lo > hi)
+                    count = int(np.count_nonzero(inverted))
+                    max_difference = float(np.max(lo[inverted] - hi[inverted])) if count else 0.0
+                    log(f'ECMWF daily native interval inversions: +{lead}h pairs={count} max={max_difference:.4f} C')
+                    st._ec_day_diag_vt = vt
+                if not native_valid.any(): return None
+                native_daily = daily_high if pid in ('tmax', 'tmaxr') else daily_low
+                if not native_valid.all(): native_daily = np.where(native_valid, native_daily, np.nan)
             if wd > 1:                                         # میانگین ۵/۱۰ روزه: پوشش زمانی کامل لازم است (≥۹۰٪ گام‌های پنجره)
                 dts = [ser[t][3] for t in ts if ser[t][3]]; step = float(np.median(dts)) if dts else 6.0
                 if len(ts) < 0.9 * 24 * wd / max(step, 1.0): return None
-            if pid in ('tmax', 'tmaxr'):
+            if native_daily is not None:
+                f = lambda: native_daily
+            elif pid in ('tmax', 'tmaxr'):
                 f = lambda: np.nanmax(np.stack([ser[t][1] for t in ts]), 0)
             elif pid in ('tmin', 'tminr'):
                 f = lambda: np.nanmin(np.stack([ser[t][2] for t in ts]), 0)
             else:
                 f = lambda: np.nanmean(np.stack([ser[t][0] for t in ts]), 0)
             T = I(f()) if P.get('raw') else s.lapse(st, R, f, full=pid.startswith('tanom'), allow_dem150=pid in ('tmin','tmax'), dem150_product=pid)
+            if native_valid is not None and not native_valid.all():
+                # Region.interp otherwise renormalizes partial native support; do not conceal missing intervals.
+                support = I(native_valid.astype(np.float32))
+                T = np.where(np.isfinite(support) & (support >= 1.0 - 1e-6), T, np.nan)
+            if native_valid is not None and not np.isfinite(T).any(): return None
             if pid.startswith('tanom'):
                 if wd > 1:
                     Cs = [clim_at(R, vt - timedelta(hours=24 * wd) + timedelta(hours=24 * k + 12)) for k in range(wd)]
