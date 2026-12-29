@@ -1,0 +1,28 @@
+name: Read-only GEM storage diagnostic
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Read only the authenticated publisher disk diagnostic
+        env:
+          MX_HOST: ${{ secrets.MX_HOST }}
+          MX_KEY: ${{ secrets.MX_KEY }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+          host=os.environ['MX_HOST'].rstrip('/')
+          if host!='https://wtafkik.ir/online':
+              raise SystemExit('Unexpected host; no request')
+          req=urllib.request.Request(host+'/nwp_upload.php?a=diag', data=b'', headers={'X-Upload-Key':os.environ['MX_KEY']}, method='POST')
+          with urllib.request.urlopen(req, timeout=25) as response:
+              obj=json.loads(response.read(65536))
+          free=obj.get('free_mb')
+          if type(free) not in (int,type(None)):
+              raise SystemExit('Unexpected diagnostic format')
+          print(json.dumps({'ok':obj.get('ok') is True,'free_mb':free,'gem_atomic': 'gem-snow-atomic-v1' in obj.get('caps',[]),'terrain_atomic':'terrain-me-t2m-atomic-v1' in obj.get('caps',[])},separators=(',',':')))
+          PY
