@@ -43,22 +43,35 @@ class Runtime:
     def discover(self,native_leads,shard):
         """Native official product matrix; repeated discovery preserves pending keys."""
         self.expected=set(self.matrix(range(1,241),shard))
-        for k in self.matrix(native_leads,shard):self.schedule(k)
-    def work(self,limit=4,budget_s=25):
+        native = {h for h in native_leads if type(h) is int and 0 <= h <= 240}
+        for k in self.matrix(native,shard):
+            if all(h in native for h in k.leads): self.schedule(k)
+    def work(self,limit=4,budget_s=25,report=None):
+        # Only stable, high-value first frames are promoted. Remaining rows stay FIFO.
+        def order(kv):
+            key,w=kv
+            rank = 0 if key.lead == 24 and key.pid == 'snow24' else 1 if key.lead == 24 and key.pid == 'snowacc' else 2
+            region = ('me','iran','fars').index(key.region)
+            return (rank, region if rank < 2 else 0, w.due, key)
         if not self.client.cap:return 0
         start=self.clock();progress=0
-        for key,w in sorted(self.rows.items(),key=lambda kv:(kv[1].due,kv[0])):
+        for key,w in sorted(self.rows.items(),key=order):
             if limit<=0 or self.clock()-start>=budget_s:break
             if w.state!='pending' or w.due>self.clock():continue
             limit-=1;w.attempts+=1
+            reason='native/render withheld'
             try:
                 payload=build(self.module,self.eng,self.st,self.eng.regions[key.region],key,id_pts=self.points,crc=self.crc)
                 receipt=self.client.publish(payload) if payload is not None else None
-            except Exception:receipt=None
+                if payload is not None and receipt is None: reason='atomic '+getattr(self.client,'last_reason','unverified')
+            except Exception as e:
+                receipt=None;reason='exception '+type(e).__name__
             if receipt is not None:
                 w.state='verified';w.verified_version=receipt.sv;self.st.have.add(key.paths[0]);progress+=1
+                if report: report(key,w,'verified '+receipt.sv[:12])
             else:
                 w.state='withheld' if w.attempts>=self.max_attempts else 'pending';w.due=self.clock()+min(600,30*2**(w.attempts-1))
+                if report and (w.attempts==1 or w.state=='withheld'): report(key,w,reason)
         return progress
     def complete(self):
         target=self.expected or set(self.rows)
@@ -95,21 +108,70 @@ def exact_reader_pin(html,meta):
         return d.get('src')=='/'+asset and d.get('integrity')==sri and d.get('crossorigin')=='anonymous' and 'nomodule' not in d and d.get('type','').lower() in ('','text/javascript','application/javascript','module')
     except (ValueError,UnicodeError,TypeError,AttributeError):return False
 
-def load_pinned_bank(module,host,*,get,bank_path):
+def load_pinned_bank(module,host,*,get,bank_path,report=None):
     """Fetch only exact public same-origin reader inputs via producer's existing host.
     Refuse mismatched bytes or inactive reader SRI, never change non-GEM ID_PTS.
     Uses injected GET; tests offline; no fallback to a guessed point bank.
     """
+    def fail(code):
+        if report: report(code)
+        return None
     meta=json.loads(Path(bank_path).read_bytes());p=urlsplit(host)
-    if p.scheme!='https' or not p.netloc or p.username is not None or p.query or p.fragment:return None
+    if p.scheme!='https' or not p.netloc or p.username is not None or p.query or p.fragment:return fail('host identity')
     base=f'{p.scheme}://{p.netloc}'
-    for route,digest in [('/online/data/geo.json',meta['geo_sha256']),('/data/geo_extra.json',meta['extra_sha256'])]:
+    for label,route,digest in [('geo','/online/data/geo.json',meta['geo_sha256']),('extra','/data/geo_extra.json',meta['extra_sha256'])]:
         try:r=get(base+route,timeout=(10,25),allow_redirects=False)
-        except Exception:return None
-        if r.status_code!=200 or hashlib.sha256(r.content).hexdigest()!=digest:return None
+        except Exception as e:return fail(label+' transport '+type(e).__name__)
+        if r.status_code!=200:return fail(label+' HTTP '+str(r.status_code))
+        if hashlib.sha256(r.content).hexdigest()!=digest:return fail(label+' hash mismatch')
     try:r=get(base+'/',timeout=(10,25),allow_redirects=False)
-    except Exception:return None
-    if r.status_code!=200 or not exact_reader_pin(r.content,meta):return None
+    except Exception as e:return fail('root transport '+type(e).__name__)
+    if r.status_code!=200:return fail('root HTTP '+str(r.status_code))
+    if not exact_reader_pin(r.content,meta):return fail('reader pin mismatch')
     pts=meta['points'];crc=meta['crc']
-    if len(pts)!=meta['count'] or module.id_points.crc16(pts)!=crc:return None
+    if len(pts)!=meta['count'] or module.id_points.crc16(pts)!=crc:return fail('point bank identity')
     return pts,crc
+
+def tick(module,eng,st,shard,log,*,phase,limit=4,budget_s=25):
+    """Independently service native GEM snow before and after ordinary map history.
+    Admission failures are throttled and visible; no alternate source/transport.
+    """
+    run=st.run.strftime('%Y%m%d%H')
+    if st.model!='gem' or eng.a.mock or eng.sink_only or not eng.up.host or not active(run):
+        return 0,False
+    now=time.monotonic()
+    def diag(code):
+        prior=getattr(st,'gem_snow_diag',None)
+        if prior is None or prior[0]!=code or now-prior[1]>=300:
+            log(f'  GEM snow {run} [{phase}]: {code}')
+            st.gem_snow_diag=(code,now)
+    native=getattr(st,'gem_snow_src',None)
+    if native is None or not module.gem_bind_native_source(st,native):
+        diag('native exact-run/grid unavailable');return 0,False
+    if CAPABILITY not in eng.up.gem_caps:
+        diag('host atomic capability missing');return 0,False
+    rt=getattr(st,'gem_atomic_runtime',None)
+    if rt is None and now>=getattr(st,'gem_bank_next',0):
+        st.gem_bank_next=now+300
+        try:
+            b=load_pinned_bank(module,eng.up.host,get=eng.up._sess().get,bank_path=Path(module.HERE)/'gem_snow_bank_pin.json',report=diag)
+            if b is not None:
+                st.gem_atomic_runtime=rt=Runtime(module,eng,st,*b,AtomicSnowClient(eng.up.gem_call_once,eng.up.gem_caps,attempt_limit=1))
+                diag(f'atomic admitted, bank {len(b[0])}, CRC {b[1]}')
+        except Exception as e:
+            diag('admission exception '+type(e).__name__);rt=None
+    if rt is None:return 0,False
+    rt.discover(native._steps,shard)
+    def report(key,w,reason):
+        log(f'  GEM snow {run} {key.region}/{key.pid} +{key.lead}h attempt {w.attempts}: {reason}')
+    # No generic source timeouts during this dedicated bounded pass. Restore even if rendering raises.
+    previous=getattr(native,'_gem_runtime_bounded',False)
+    native._gem_runtime_bounded=True
+    try:
+        count=rt.work(limit=limit,budget_s=budget_s,report=report)
+    finally:
+        native._gem_runtime_bounded=previous
+    if now>=getattr(st,'gem_snow_counts_next',0) or count:
+        st.gem_snow_counts_next=now+300
+        log(f'  GEM snow {run} [{phase}]: native {len(native._steps)} leads, {rt.counts()}')
+    return count, max(native._steps or {0:0})>=240 and rt.complete()

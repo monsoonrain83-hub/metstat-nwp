@@ -53,13 +53,13 @@ class VerifiedPublication:
 class AtomicSnowClient:
     def __init__(self,call:Callable,capabilities,*,attempt_limit=3):
         if type(attempt_limit) is not int or not 1<=attempt_limit<=5:raise ValueError('bounded attempts')
-        self.call=call;self.cap=CAPABILITY in (capabilities or []);self.limit=attempt_limit
+        self.call=call;self.cap=CAPABILITY in (capabilities or []);self.limit=attempt_limit;self.last_reason='not attempted'
     def _status(self,p):
         try:r=self.call(STATUS,js=p.selector)
-        except Exception:return None
-        if not isinstance(r,dict) or r.get('ok') is not True or not is_sha(r.get('state_sha256')):return None
-        if any(r.get(k)!=v for k,v in p.selector.items() if k!='model') or r.get('valid')!=p.product.valid:return None
-        if r.get('sv') is not None and not is_sha(r.get('sv')):return None
+        except Exception:self.last_reason='status transport';return None
+        if not isinstance(r,dict) or r.get('ok') is not True or not is_sha(r.get('state_sha256')):self.last_reason='status not acknowledged';return None
+        if any(r.get(k)!=v for k,v in p.selector.items() if k!='model') or r.get('valid')!=p.product.valid:self.last_reason='status identity';return None
+        if r.get('sv') is not None and not is_sha(r.get('sv')):self.last_reason='status version invalid';return None
         return r
     def _verify_status(self,p,r,reconciled):
         if not r or r.get('sv')!=p.sv or r.get('manifest_sv')!=p.sv or r.get('manifest_verified') is not True or r.get('readback_verified') is not True or not is_sha(r.get('manifest_sha256')) or r.get('readback')!=p.hashes:return None
@@ -70,7 +70,8 @@ class AtomicSnowClient:
         until authoritative status was fetched; absent status cannot authorize put.
         Caller schedules bounded later retry instead of stepping cumulative state.
         """
-        if not self.cap or (expected_existing_sv is not None and not is_sha(expected_existing_sv)):return None
+        self.last_reason='unverified'
+        if not self.cap or (expected_existing_sv is not None and not is_sha(expected_existing_sv)):self.last_reason='capability or expected version';return None
         for i in range(self.limit):
             old=self._status(p)
             if old is None:return None
@@ -79,9 +80,9 @@ class AtomicSnowClient:
             # Reconcile only a lagging catalog with verified immutable version bytes.
             # Corrupt or incomplete same-version bytes must never be overwritten.
             if old.get('sv')==p.sv:
-                if old.get('readback_verified') is not True or old.get('readback')!=p.hashes:return None
+                if old.get('readback_verified') is not True or old.get('readback')!=p.hashes:self.last_reason='existing version readback';return None
                 baseline_sv=p.sv
-            elif old.get('sv')!=expected_existing_sv:return None
+            elif old.get('sv')!=expected_existing_sv:self.last_reason='existing version mismatch';return None
             else:baseline_sv=expected_existing_sv
             plan=p.plan(old['state_sha256'])
             proof=[dict(lead=e.lead,snow_sha256=e.snow_sha256,precip_sha256=e.precip_sha256) for e in p.endpoints]
@@ -96,9 +97,11 @@ class AtomicSnowClient:
             new=self._status(p)
             verified=self._verify_status(p,new,not isinstance(r,dict) or r.get('ok') is not True)
             if verified:return verified
-            if new is None or new.get('sv')==p.sv:return None
+            if new is None:return None
+            if new.get('sv')==p.sv:self.last_reason='committed version unverified';return None
             # Unacknowledged or invalid ACK with stable state: yield to outer bounded
             # pending queue, not repeated immediate submissions. CAS conflict may retry
             # using new preflight if state actually moved and product not changed.
-            if new['state_sha256']==old['state_sha256'] or new.get('sv')!=old.get('sv'):return None
+            if new['state_sha256']==old['state_sha256'] or new.get('sv')!=old.get('sv'):self.last_reason='commit not reconciled';return None
+        self.last_reason='CAS attempt limit'
         return None

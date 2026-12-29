@@ -1,0 +1,35 @@
+name: GEM current 29Dec00 single snow24 frame
+on:
+  workflow_dispatch:
+    inputs:
+      approve_absent_current_frame:
+        description: "Publish only absent current GEM 2026122900 ME snow24 +24, no other changes"
+        required: true
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: gem-snow-single-2026122900-me-snow24-24
+  cancel-in-progress: false
+jobs:
+  one:
+    if: ${{ inputs.approve_absent_current_frame == true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: install
+        run: pip install -r requirements.txt
+      - name: One fixed native frame, no ordinary publisher
+        env:
+          MX_HOST: ${{ secrets.MX_HOST }}
+          MX_KEY: ${{ secrets.MX_KEY }}
+          METSTAT_GEM_SINGLE_CONFIRM: "2026122900:me:snow24:24"
+          METSTAT_DEM150_RAIN_MODELS: ""
+          NWP_FORCE: "0"
+        run: python gem_snow_one_frame.py --run 2026122900 --approve-one-frame 2026122900:me:snow24:24

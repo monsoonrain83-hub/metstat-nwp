@@ -840,10 +840,24 @@ class MscGemSource(OfficialBase):
         if miss: log('  GEM رسمی: نام‌های مشابه: ' + ', '.join(sorted(n for n in nm if re.search(r'Precip|Pres|Wind|Geopot|Height|Humid|CAPE|Gust', n))[:40]))
         s._map = mp; return mp
     def _field(s, run, step, name):
-        raw = http_bytes(f'{s._dir}{step:03d}/{run:%Y%m%d}T{run.hour:02d}Z_MSC_GDPS_{name}_LatLon0.15_PT{step:03d}H.grib2')
+        url = f'{s._dir}{step:03d}/{run:%Y%m%d}T{run.hour:02d}Z_MSC_GDPS_{name}_LatLon0.15_PT{step:03d}H.grib2'
+        kind = {s.PRECIP_ACCUM: 'precip', s.SNOW_ACCUM: 'snow'}.get(name)
+        if kind and getattr(s,'_gem_runtime_bounded',False):
+            # The independent snow quantum must not inherit the general 3x120s downloader.
+            # A missing/slow native endpoint is deferred, never approximated.
+            raw = None
+            try:
+                start = time.monotonic();chunks=[];size=0
+                with http().get(url,timeout=(5,12),stream=True,allow_redirects=False) as response:
+                    if response.status_code == 200:
+                        for block in response.iter_content(262144):
+                            if time.monotonic()-start>22 or size+len(block)>16*1024*1024:break
+                            chunks.append(block);size+=len(block)
+                        else: raw=b''.join(chunks)
+            except Exception:pass
+        else: raw = http_bytes(url)
         if raw is None: return None
         try:
-            kind = {s.PRECIP_ACCUM: 'precip', s.SNOW_ACCUM: 'snow'}.get(name)
             v, un = decode_regular(raw, expected_gem_accum=(run,step,kind) if kind else None)
         except Exception as e: log(f'  GEM رسمی: خواندن {name} گام {step} ناموفق ({type(e).__name__}: {e})'); return None
         if v.shape != (s.ny, s.nx):
@@ -1504,8 +1518,21 @@ class Uploader:
             with s.lock:s.reqs+=1
             r=s._sess().post(f'{s.host}/nwp_upload.php?a={action}',json=js,data=data,files=files,headers={'X-Upload-Key':s.key},timeout=(10,30),allow_redirects=False)
             j=r.json() if r.status_code in (200,409,422) else None
+            if r.status_code != 200:
+                code=(action,int(r.status_code))
+                prior=getattr(s,'gem_transport_diag',{})
+                now=time.monotonic()
+                if now>=prior.get(code,0):
+                    prior[code]=now+300;s.gem_transport_diag=prior
+                    # Only action and status, never body, credentials or signed URLs.
+                    log(f'  GEM snow transport {action}: HTTP {r.status_code}')
             return j if isinstance(j,dict) else None
-        except Exception:return None
+        except Exception as e:
+            code=(action,type(e).__name__);prior=getattr(s,'gem_transport_diag',{});now=time.monotonic()
+            if now>=prior.get(code,0):
+                prior[code]=now+300;s.gem_transport_diag=prior
+                log(f'  GEM snow transport {action}: {type(e).__name__}')
+            return None
     def _flush(s, key):
         with s.lock:
             B = s.buf.pop(key, None)
@@ -1580,11 +1607,13 @@ class Engine:
     def src(s, dom):
         return MockSource(dom) if s.a.mock else S3Source(dom, s.fs)
     def pick_dom(s, mkey):
+        if mkey == 'gem': s._gem_discovered_candidate = None
         for d in MODELS[mkey]['dom']:
             S = s.src(d); r = S.runs()
             if OFFICIAL and OFFICIAL_ON[0] and not s.a.mock and d in OFFICIAL_SRC:      # r127: اول منبع رسمی؛ اگر Open-Meteo ران تازه‌تری دارد یا منبع رسمی خطا دهد، همان Open-Meteo
                 try:
                     O = OFFICIAL_SRC[d](d, s.fs); ro = O.runs()
+                    if mkey == 'gem' and ro and not O.bad: s._gem_discovered_candidate = O
                     if ro and not O.bad and (not r or max(j['reference_time'][:13] for j in ro) >= max(j['reference_time'][:13] for j in r)):
                         if (mkey, 'off') not in _OFF_SEEN: _OFF_SEEN.add((mkey, 'off')); log(f'{MODELS[mkey]["name"]}: منبع رسمی ({type(O).__name__}) فعال شد')
                         return O, ro
@@ -1607,6 +1636,7 @@ class Engine:
             vl = [v for v in vl if S.exists(run, datetime.strptime(v, '%Y-%m-%dT%H:%M').replace(tzinfo=UTC))]
             meta = dict(meta, reference_time=run.strftime('%Y-%m-%dT%H:%M'), valid_times=vl, completed=True)
         rid = run.strftime('%Y%m%d%H')
+        strict_run = mkey == 'gem' and not s.a.mock and not s.sink_only and bool(s.up.host) and not FORCE and gem_runtime.active(rid)
         hz = M['hz'][run.strftime('%H')] if isinstance(M['hz'], dict) else M['hz']
         hz = min(hz, s.a.horizon or hz)
         vts = sorted({datetime.strptime(v[:16], '%Y-%m-%dT%H:%M').replace(tzinfo=UTC) for v in meta.get('valid_times', [])})
@@ -1647,7 +1677,7 @@ class Engine:
                         srcs['hires'] = high
             if M.get('upper'): srcs['upper'] = s.src(M['upper'])
             st = RunState(mkey, run, srcs)
-            if not gfs_loop: s.state[mkey] = st
+            if not gfs_loop and not strict_run: s.state[mkey] = st
             r = {} if s.sink_only else s.up.call('begin', js={'model': mkey, 'run': rid, 'name': M['name'], 'label': M['label'],
                                        'info': dict(tclass='daily', res=M.get('res', ''), cyc=M.get('cyc', ''), prov=M['prov']),
                                        'cats': [dict(id=i, fa=fa, o=o) for i, fa, o in CATS], 'scales': scales_payload(),
@@ -1663,6 +1693,11 @@ class Engine:
                 st.gfs_processed_prefix = ()
                 st.gfs_sync_pending = False
                 s.state[mkey] = st
+            if strict_run:
+                if r.get('run') != rid or not isinstance(r.get('have'), list):
+                    log(f'  GEM snow {rid}: begin not acknowledged; deferred to normal retry')
+                    return False
+                s.state[mkey] = st
             st.have = set(r.get('have', []))
             if s.up.host:
                 st._dem150_canary_allowed = 't2m' in PARAMS and in_shard('t2m') and not (dem150v2.enabled() and rid >= dem150v2.CUTOFF) and dem150.admit_hosted(st, s.regions.get('fars'), s.up.host, r, FORCE or s.sink_only, log)
@@ -1675,10 +1710,15 @@ class Engine:
         quantum_start = time.monotonic()
         start_done = st.done_i
         yielded = False
-        if mkey=='gem' and not s.a.mock:
-            # S is the freshly discovered official candidate when ECCC is available
-            # for this exact run. OM can remain the authoritative rain/main source.
-            gem_bind_native_source(st,S)
+        snow_made = 0
+        if mkey == 'gem' and not s.a.mock:
+            # Refresh the native ECCC candidate without changing the ordinary main source.
+            candidate = getattr(s, '_gem_discovered_candidate', None) or S
+            gem_bind_native_source(st, candidate)
+        if strict_run:
+            # Native accumulation endpoints are independent of ordinary history.
+            # Publish the earliest 24h trial before ordinary steps/flush can consume the job.
+            snow_made, _ = gem_runtime.tick(sys.modules[__name__], s, st, in_shard, log, phase='early', limit=4, budget_s=40)
         for i, vt in enumerate(vts):
             if i <= st.done_i: continue
             if s.a.max_steps and i >= s.a.max_steps: break
@@ -1733,39 +1773,29 @@ class Engine:
             log(f'  {M["name"]} {rid}: bounded history pass; rediscovering newest run')
             return True
         complete = st.done_i >= len(vts) - 1 and meta.get('completed', True)
-        strict_run=mkey=='gem' and not s.a.mock and not s.sink_only and bool(s.up.host) and gem_runtime.active(rid)
+        if mkey == 'gem' and not s.a.mock and not s.sink_only and bool(s.up.host) and gem_runtime.active(rid) and not strict_run:
+            complete = False  # No forced GEM snow transaction or completion.
         if strict_run:
-            # Only normal tick, only this exact run; this path never calls Engine.step.
-            native=getattr(st,'gem_snow_src',None)
-            if native is not None and GEM_ATOMIC_CAP in s.up.gem_caps:
-                rt=getattr(st,'gem_atomic_runtime',None)
-                if rt is None and time.monotonic()>=getattr(st,'gem_bank_next',0):
-                    st.gem_bank_next=time.monotonic()+300
-                    try:
-                        b=gem_runtime.load_pinned_bank(sys.modules[__name__],s.up.host,get=s.up._sess().get,bank_path=os.path.join(HERE,'gem_snow_bank_pin.json'))
-                        if b is not None:st.gem_atomic_runtime=rt=gem_runtime.Runtime(sys.modules[__name__],s,st,*b,AtomicSnowClient(s.up.gem_call_once,s.up.gem_caps))
-                    except Exception:rt=None
-                if rt is not None:
-                    rt.discover(native._steps,in_shard); made+=rt.work(limit=4,budget_s=25)
-                complete=complete and rt is not None and max(native._steps or {0:0})>=240 and rt.complete()
-            else:complete=False
+            extra_snow, snow_complete = gem_runtime.tick(sys.modules[__name__], s, st, in_shard, log, phase='after', limit=4, budget_s=25)
+            snow_made += extra_snow
+            complete = complete and snow_complete
         if complete and not getattr(st, 'ended', False) and not s.sink_only:
             if not vts:
-                return made > 0
+                return made + snow_made > 0
             if mkey in MODEL_HORIZONS and s.up.host:
                 # The two workers split products, not valid times. A worker seeing every
                 # source time says nothing about whether the other worker uploaded pacc.
                 now_check = time.monotonic()
                 if now_check < getattr(st, 'pacc_end_retry_at', 0):
-                    return made > 0
+                    return made + snow_made > 0
                 st.pacc_end_retry_at = now_check + 120
                 verified, reason = inspect_pacc_completion(s.up.host, mkey, rid, s.regions)
                 if not verified:
                     log(f'  ⏳ {M["name"]} {rid} completion withheld: {reason}')
-                    return made > 0
+                    return made + snow_made > 0
             end_reply = s.up.call('end', js={'model': mkey, 'run': rid})
             st.ended = end_reply.get('ok') is True
-        return made > 0
+        return made + snow_made > 0
 
     # ---------- یک گام زمانی
     def step(s, st, i, vt, vts):
