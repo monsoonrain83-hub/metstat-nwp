@@ -22,11 +22,13 @@ class Work:
     due:float=0
     state:str='pending'
     verified_version:str|None=None
+    recovery_rounds:int=0
+    reason:str='' 
 
 class Runtime:
     def __init__(self,module,eng,st,points,crc,client,*,clock=time.monotonic,max_attempts=5):
         self.module=module;self.eng=eng;self.st=st;self.points=points;self.crc=crc;self.client=client;self.clock=clock;self.max_attempts=max_attempts;self.rows={}
-        self.expected=set();self.run=st.run.strftime('%Y%m%d%H')
+        self.expected=set();self.blocked_until=0.;self.run=st.run.strftime('%Y%m%d%H')
         if st.model!='gem' or eng.a.mock or eng.sink_only or not points or module.id_points.crc16(points)!=crc:raise ValueError('strict GEM runtime admission')
     def schedule(self,key):
         if key.run!=self.run:raise ValueError('cross-run')
@@ -53,11 +55,14 @@ class Runtime:
             rank = 0 if key.lead == 24 and key.pid == 'snow24' else 1 if key.lead == 24 and key.pid == 'snowacc' else 2
             region = ('me','iran','fars').index(key.region)
             return (rank, region if rank < 2 else 0, w.due, key)
-        if not self.client.cap:return 0
+        if not self.client.cap or self.clock()<self.blocked_until:return 0
         start=self.clock();progress=0
         for key,w in sorted(self.rows.items(),key=order):
             if limit<=0 or self.clock()-start>=budget_s:break
-            if w.state!='pending' or w.due>self.clock():continue
+            if w.due>self.clock():continue
+            if w.state=='cooldown':
+                w.state='pending';w.attempts=0
+            if w.state!='pending':continue
             limit-=1;w.attempts+=1
             reason='native/render withheld'
             try:
@@ -70,13 +75,27 @@ class Runtime:
                 w.state='verified';w.verified_version=receipt.sv;self.st.have.add(key.paths[0]);progress+=1
                 if report: report(key,w,'verified '+receipt.sv[:12])
             else:
-                w.state='withheld' if w.attempts>=self.max_attempts else 'pending';w.due=self.clock()+min(600,30*2**(w.attempts-1))
-                if report and (w.attempts==1 or w.state=='withheld'): report(key,w,reason)
+                w.reason=reason
+                transient=reason in ('atomic status transport','atomic status not acknowledged','atomic commit not reconciled','atomic CAS attempt limit','atomic committed version unverified')
+                hard=reason in ('atomic existing version mismatch','atomic existing version readback','atomic status identity','atomic status version invalid','atomic capability or expected version')
+                if hard:
+                    w.state='withheld';w.due=float('inf')
+                elif w.attempts>=self.max_attempts:
+                    if transient and w.recovery_rounds<2:
+                        w.recovery_rounds+=1;w.state='cooldown';w.due=self.clock()+600
+                    else:w.state='withheld';w.due=float('inf')
+                else:
+                    w.state='pending';w.due=self.clock()+min(600,30*2**(w.attempts-1))
+                if report and (w.attempts==1 or w.state in ('withheld','cooldown')):report(key,w,reason)
+                if transient:
+                    # Shared host refusal/uncertainty: do not burn attempts on every remaining frame.
+                    self.blocked_until=self.clock()+300
+                    break
         return progress
     def complete(self):
         target=self.expected or set(self.rows)
         return bool(target) and all(k in self.rows and self.rows[k].state=='verified' for k in target)
-    def counts(self):return {s:sum(w.state==s for w in self.rows.values()) for s in ('pending','verified','withheld')}
+    def counts(self):return {s:sum(w.state==s for w in self.rows.values()) for s in ('pending','verified','withheld','cooldown')}
 
 def exact_reader_pin(html,meta):
     """Fail closed unless one active root reader script has the exact pin.
@@ -108,7 +127,28 @@ def exact_reader_pin(html,meta):
         return d.get('src')=='/'+asset and d.get('integrity')==sri and d.get('crossorigin')=='anonymous' and 'nomodule' not in d and d.get('type','').lower() in ('','text/javascript','application/javascript','module')
     except (ValueError,UnicodeError,TypeError,AttributeError):return False
 
-def load_pinned_bank(module,host,*,get,bank_path,report=None):
+def approved_reader_pins(meta, bank_path):
+    """A repo-pinned compatibility manifest, never a host-controlled allowlist.
+    Strict single-reader admission remains the default for other consumers.
+    """
+    canonical=lambda v:json.dumps(v,sort_keys=True,separators=(',',':'),ensure_ascii=True).encode('ascii')
+    expected=meta.get('reader_compat_sha256')
+    if not isinstance(expected,str) or not re.fullmatch(r'[a-f0-9]{64}',expected):raise ValueError('compat manifest pin')
+    path=Path(bank_path).parent/'gem_reader_compat.json'
+    if path.is_symlink():raise ValueError('compat symlink')
+    with path.open('rb') as f:b=f.read(16385)
+    if len(b)>16384 or hashlib.sha256(b).hexdigest()!=expected:raise ValueError('compat manifest hash')
+    c=json.loads(b);pts=meta['points']
+    if set(c)!= {'schema','count','crc','points_sha256','geo_sha256','extra_sha256','readers'} or c['schema']!='gem-snow-reader-compat-v1' or c['count']!=meta['count'] or c['crc']!=meta['crc'] or c['points_sha256']!=hashlib.sha256(canonical(pts)).hexdigest() or any(c[k]!=meta[k] for k in ('geo_sha256','extra_sha256')):raise ValueError('compat bank identity')
+    readers=c['readers'];keys=('reader_asset','reader_sha256','reader_sri')
+    if not isinstance(readers,list) or not 1<=len(readers)<=3 or any(not isinstance(x,dict) or set(x)!=set(keys) for x in readers):raise ValueError('compat reader list')
+    if len({x['reader_asset'] for x in readers})!=len(readers) or {k:meta[k] for k in keys} not in readers:raise ValueError('compat primary pin')
+    for x in readers:
+        h=x['reader_sha256']
+        if not isinstance(h,str) or not re.fullmatch(r'[a-f0-9]{64}',h) or not isinstance(x['reader_asset'],str) or not re.fullmatch(r'ms_online_[a-z0-9_]+_'+h[:16]+r'\.js',x['reader_asset']) or x['reader_sri']!='sha256-'+base64.b64encode(bytes.fromhex(h)).decode('ascii'):raise ValueError('compat reader identity')
+    return readers
+
+def load_pinned_bank(module,host,*,get,bank_path,report=None,allow_compatible=False):
     """Fetch only exact public same-origin reader inputs via producer's existing host.
     Refuse mismatched bytes or inactive reader SRI, never change non-GEM ID_PTS.
     Uses injected GET; tests offline; no fallback to a guessed point bank.
@@ -127,7 +167,13 @@ def load_pinned_bank(module,host,*,get,bank_path,report=None):
     try:r=get(base+'/',timeout=(10,25),allow_redirects=False)
     except Exception as e:return fail('root transport '+type(e).__name__)
     if r.status_code!=200:return fail('root HTTP '+str(r.status_code))
-    if not exact_reader_pin(r.content,meta):return fail('reader pin mismatch')
+    # A checked-in manifest permits either exact pre-approved immutable reader.
+    # No dynamic trust in root HTML or mutable remote list. Unknown root stays HOLD.
+    if allow_compatible and 'reader_compat_sha256' in meta:
+        try:pins=approved_reader_pins(meta,bank_path)
+        except (ValueError,TypeError,KeyError,OSError):return fail('reader compatibility manifest invalid')
+        if sum(exact_reader_pin(r.content,p) for p in pins)!=1:return fail('reader pin mismatch')
+    elif not exact_reader_pin(r.content,meta):return fail('reader pin mismatch')
     pts=meta['points'];crc=meta['crc']
     if len(pts)!=meta['count'] or module.id_points.crc16(pts)!=crc:return fail('point bank identity')
     return pts,crc
@@ -151,16 +197,21 @@ def tick(module,eng,st,shard,log,*,phase,limit=4,budget_s=25):
     if CAPABILITY not in eng.up.gem_caps:
         diag('host atomic capability missing');return 0,False
     rt=getattr(st,'gem_atomic_runtime',None)
-    if rt is None and now>=getattr(st,'gem_bank_next',0):
+    if now>=getattr(st,'gem_bank_next',0):
         st.gem_bank_next=now+300
         try:
-            b=load_pinned_bank(module,eng.up.host,get=eng.up._sess().get,bank_path=Path(module.HERE)/'gem_snow_bank_pin.json',report=diag)
+            b=load_pinned_bank(module,eng.up.host,get=eng.up._sess().get,bank_path=Path(module.HERE)/'gem_snow_bank_pin.json',report=diag,allow_compatible=True)
             if b is not None:
-                st.gem_atomic_runtime=rt=Runtime(module,eng,st,*b,AtomicSnowClient(eng.up.gem_call_once,eng.up.gem_caps,attempt_limit=1))
-                diag(f'atomic admitted, bank {len(b[0])}, CRC {b[1]}')
+                if rt is None:
+                    st.gem_atomic_runtime=rt=Runtime(module,eng,st,*b,AtomicSnowClient(eng.up.gem_call_once,eng.up.gem_caps,attempt_limit=1))
+                    diag(f'atomic admitted, bank {len(b[0])}, CRC {b[1]}')
+                elif b!=(rt.points,rt.crc):
+                    raise ValueError('point bank changed')
+                st.gem_bank_verified=True
+            else:st.gem_bank_verified=False
         except Exception as e:
-            diag('admission exception '+type(e).__name__);rt=None
-    if rt is None:return 0,False
+            diag('admission exception '+type(e).__name__);st.gem_bank_verified=False
+    if rt is None or not getattr(st,'gem_bank_verified',False):return 0,False
     rt.discover(native._steps,shard)
     def report(key,w,reason):
         log(f'  GEM snow {run} {key.region}/{key.pid} +{key.lead}h attempt {w.attempts}: {reason}')
