@@ -43,6 +43,34 @@ def publish_absent(payload,*,check_current,call):
         return None
     return AtomicSnowClient(guarded,{CAPABILITY},attempt_limit=1).publish(payload)
 
+def wait_for_owner_quota(probe, *, budget, now=time.monotonic, sleep=time.sleep, report=print):
+    """Bounded read-only wait after verified rendering; never submits a commit.
+    Keep at least 45s of the original uploader deadline for existing exact CAS.
+    The PHP readiness signal is advisory; physical + account reserves remain
+    independently rechecked in the existing commit under its normal locks.
+    """
+    wait=min(150.0,float(budget)-45.0)
+    if wait<10.0:return False
+    deadline=now()+wait
+    report('GEM_QUOTA_CAPTURE_NOW: generate one fresh authorized cPanel UAPI snapshot now (exact 2026122900 ME snow24 +24). Waiting bounded; no write yet.',flush=True)
+    failures=0
+    for _ in range(25):
+        if now()>=deadline:return False
+        try:z=probe()
+        except Exception:z=None
+        if isinstance(z,dict) and z.get('ok') is True and z.get('protocol')=='gem-once-quota-ready-v1' and type(z.get('ready')) is bool:
+            failures=0
+            if z['ready'] and type(z.get('remaining_seconds')) is int and 45<=z['remaining_seconds']<=75 and now()<deadline:
+                report('GEM_QUOTA_READY: snapshot freshness gate admitted; attempting existing exact one-frame path once.',flush=True)
+                return True
+        else:
+            failures+=1
+            if failures>=2:return False
+        remaining=deadline-now()
+        if remaining<=0:return False
+        sleep(min(6.0,remaining))
+    return False
+
 def main():
     ap=argparse.ArgumentParser();ap.add_argument('--run',choices=[RUN],required=True);ap.add_argument('--approve-one-frame',choices=[SCOPE],required=True)
     args=ap.parse_args()
@@ -75,6 +103,17 @@ def main():
     if bank is None:raise SystemExit('exact live reader/point bank not admitted')
     payload=build(m,eng,st,eng.regions['me'],KEY,id_pts=bank[0],crc=bank[1])
     if payload is None:raise SystemExit('native science/render withheld')
+    # This additional readiness wait is opt-in via the manual workflow only.
+    # Never extends the existing 300s uploader deadline or retries a commit.
+    wait=os.environ.get('METSTAT_GEM_SINGLE_WAIT_QUOTA','0')
+    if wait not in ('0','1'):raise SystemExit('unrecognized quota-wait selection')
+    if wait=='1':
+        def probe():
+            r=sess.post(HOST+'/nwp_upload.php?a=ping&gem_once_ready=1',headers={'X-Upload-Key':a.key},timeout=(3,5),allow_redirects=False)
+            if r.status_code!=200 or len(r.content)>4096:return None
+            return r.json()
+        if not wait_for_owner_quota(probe,budget=eng.up.deadline-time.time()):
+            raise SystemExit('fresh one-frame quota snapshot not ready; no commit')
     receipt=publish_absent(payload,check_current=is_current,call=eng.up.gem_call_once)
     if receipt is None:raise SystemExit('no verified commit; absent current frame only, no retry')
     print('verified',receipt.product.run,receipt.product.pid,receipt.product.region,receipt.product.lead,receipt.sv,receipt.manifest_sha256,flush=True)
