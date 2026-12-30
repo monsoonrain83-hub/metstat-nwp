@@ -78,8 +78,8 @@ jobs:
       METSTAT_APPI_ENABLED: "1"
       METSTAT_APPI_RELEASE_APPROVED: "1"
       # Exact reader approved for compressed APPI; update only with a verified compatible UI release.
-      METSTAT_APPI_READER_ASSET: "ms_online_icon3006_r5_scalar_review_282a73eb12b1e32b.js"
-      METSTAT_APPI_READER_SHA256: "282a73eb12b1e32bfbcec3c42fd3bc1a3466776da495fe0ab8a45fcef37452b8"
+      METSTAT_APPI_READER_ASSET: "ms_online_label_typography_r6_da3fb41a3e7d399a.js"
+      METSTAT_APPI_READER_SHA256: "da3fb41a3e7d399adfa8418f523a551748176a38ff88ebf795b032ec983a8c9a"
       MX_HOST: ${{ secrets.MX_HOST }}
       MX_KEY: ${{ secrets.MX_KEY }}
     steps:
