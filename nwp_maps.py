@@ -1642,6 +1642,7 @@ class Engine:
         strict_run = mkey == 'gem' and not s.a.mock and not s.sink_only and bool(s.up.host) and not FORCE and gem_runtime.active(rid)
         hz = M['hz'][run.strftime('%H')] if isinstance(M['hz'], dict) else M['hz']
         hz = min(hz, s.a.horizon or hz)
+        if s.sink_only: hz = min(hz, 120)  # MMCombiner accepts only +0..120; native jobs unchanged.
         vts = sorted({datetime.strptime(v[:16], '%Y-%m-%dT%H:%M').replace(tzinfo=UTC) for v in meta.get('valid_times', [])})
         vts = [v for v in vts if 0 <= (v - run).total_seconds() / 3600 <= hz]
         if s.sink_only and run.hour not in (0, 12): return False         # r115: مالتی‌مدل فقط ران ۰۰/۱۲
