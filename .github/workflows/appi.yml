@@ -78,8 +78,8 @@ jobs:
       METSTAT_APPI_ENABLED: "1"
       METSTAT_APPI_RELEASE_APPROVED: "1"
       # Exact reader approved for compressed APPI; update only with a verified compatible UI release.
-      METSTAT_APPI_READER_ASSET: "ms_online_county_labels_2b1f137206dc03ca.js"
-      METSTAT_APPI_READER_SHA256: "2b1f137206dc03cad48c4d586521b1fcdb5fb44e3708a3a405dce1c0ba58cde4"
+      METSTAT_APPI_READER_ASSET: "ms_online_county_labels_18079b11c1f401f9.js"
+      METSTAT_APPI_READER_SHA256: "18079b11c1f401f9a0ae260f1dc7d76d167c1c0ce5c24ca45c48d3b655a52656"
       MX_HOST: ${{ secrets.MX_HOST }}
       MX_KEY: ${{ secrets.MX_KEY }}
     steps:
