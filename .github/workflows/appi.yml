@@ -78,8 +78,8 @@ jobs:
       METSTAT_APPI_ENABLED: "1"
       METSTAT_APPI_RELEASE_APPROVED: "1"
       # Exact reader approved for compressed APPI; update only with a verified compatible UI release.
-      METSTAT_APPI_READER_ASSET: "ms_online_county_road_glyph_r7_043000b9fd21bb51.js"
-      METSTAT_APPI_READER_SHA256: "043000b9fd21bb511cab048af46c4f7e40c0a601fd9b4aed01d6e8ad76c16f6a"
+      METSTAT_APPI_READER_ASSET: "ms_online_glyph_supersample_r8_3c897c9530266ca5.js"
+      METSTAT_APPI_READER_SHA256: "3c897c9530266ca5e2f566d3a9e049fcacf647ea614576623c7f0ce848d24859"
       MX_HOST: ${{ secrets.MX_HOST }}
       MX_KEY: ${{ secrets.MX_KEY }}
     steps:
