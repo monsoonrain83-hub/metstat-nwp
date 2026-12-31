@@ -497,6 +497,32 @@ def http_list(url):
 def http_head(url):
     try: return http().head(url, timeout=40, allow_redirects=True).status_code == 200
     except Exception: return False
+def _gem_http_category(code):
+    if type(code) is not int or not 100 <= code <= 599: return 'invalid'
+    if code in (200,401,403,404,429): return str(code)
+    return str(code//100)+'xx'
+
+def _gem_observed_list(url, counts):
+    try:
+        r = http().get(url, timeout=60)
+        key = 'list_http_' + _gem_http_category(r.status_code)
+        counts[key] = counts.get(key, 0) + 1
+        if r.status_code != 200: return []
+        names = re.findall(r'href="([^"?/][^"]*/?)"', r.text)
+        if not names: counts['list_empty'] = counts.get('list_empty', 0) + 1
+        return names
+    except Exception:
+        counts['list_exception'] = counts.get('list_exception', 0) + 1
+        return []
+
+def _gem_observed_head(url):
+    # The serial consumer records each classified response.
+    try:
+        code = http().head(url, timeout=40, allow_redirects=True).status_code
+        return code == 200, 'head_http_' + _gem_http_category(code)
+    except Exception:
+        return False, 'head_exception'
+
 def _ec():
     import eccodes as ec; return ec
 def decode_flat(raw):
@@ -784,25 +810,31 @@ class MscGemSource(OfficialBase):
            'total_column_integrated_water_vapour': r'^PrecipitableWater_(Sfc|EAtm)$'}
     LEVELS = (1000, 925, 850, 700, 500, 300, 250, 200)
     def __init__(s, dom, fs):
-        super().__init__(dom, fs); s._dir = None; s._names = {}; s._map = None; s._gem_cache_lock = threading.Lock(); s._gem_raw_proofs = {}; s._gem_raw_conflicts = set()
+        super().__init__(dom, fs); s._dir = None; s._names = {}; s._map = None; s._gem_cache_lock = threading.Lock(); s._gem_raw_proofs = {}; s._gem_raw_conflicts = set(); s._discovery_counts = {}
     def _cands(s):
         now = datetime.now(UTC); days = [(now - timedelta(days=k)).strftime('%Y%m%d') for k in (0, 1)]
         res = []
         for d in days:
-            for c in http_list(f'{s.ROOT}{d}/WXO-DD/model_gdps/15km/'):
-                if re.match(r'\d\d/$', c): res.append((d, int(c[:2])))
+            cycles=[c for c in _gem_observed_list(f'{s.ROOT}{d}/WXO-DD/model_gdps/15km/', s._discovery_counts) if re.match(r'\d\d/$', c)]
+            s._discovery_counts['cycle_dirs']=s._discovery_counts.get('cycle_dirs',0)+len(cycles)
+            for c in cycles: res.append((d, int(c[:2])))
         return res
     def runs(s):
         if not OFFICIAL_ON[0]: return []
         best = None
         for d, hh in s._cands():
             base = f'{s.ROOT}{d}/WXO-DD/model_gdps/15km/{hh:02d}/'
-            steps = sorted(int(x[:3]) for x in http_list(base) if re.match(r'\d{3}/$', x))
+            steps = sorted(int(x[:3]) for x in _gem_observed_list(base, s._discovery_counts) if re.match(r'\d{3}/$', x))
+            s._discovery_counts['lead_dirs']=s._discovery_counts.get('lead_dirs',0)+len(steps)
             if not steps: continue
             run = None
             for rd in (d, (datetime.strptime(d, '%Y%m%d') - timedelta(days=1)).strftime('%Y%m%d')):      # پوشهٔ تاریخ = تاریخ انتشار؛ تاریخ ران از نام فایل
-                if http_head(f'{base}000/{rd}T{hh:02d}Z_MSC_GDPS_AirTemp_AGL-2m_LatLon0.15_PT000H.grib2'): run = datetime.strptime(rd + f'{hh:02d}', '%Y%m%d%H').replace(tzinfo=UTC); break
-            if run is None: continue
+                ok, key = _gem_observed_head(f'{base}000/{rd}T{hh:02d}Z_MSC_GDPS_AirTemp_AGL-2m_LatLon0.15_PT000H.grib2')
+                s._discovery_counts[key] = s._discovery_counts.get(key, 0) + 1
+                if ok: run = datetime.strptime(rd + f'{hh:02d}', '%Y%m%d%H').replace(tzinfo=UTC); break
+            if run is None:
+                s._discovery_counts['run_identity_absent']=s._discovery_counts.get('run_identity_absent',0)+1
+                continue
             if best is None or run > best[0]: best = (run, d, steps)
         if not best: return []
         run, d, steps = best; s._dir = f'{s.ROOT}{d}/WXO-DD/model_gdps/15km/{run.hour:02d}/'; s._run = run
@@ -810,9 +842,11 @@ class MscGemSource(OfficialBase):
         key = lambda k: f'{s._dir}{k:03d}/{run:%Y%m%d}T{run.hour:02d}Z_MSC_GDPS_AirTemp_AGL-2m_LatLon0.15_PT{k:03d}H.grib2'
         todo = [k for k in steps if (run, k) not in s._pos]
         with ThreadPoolExecutor(8) as ex:
-            for k, ok in zip(todo, ex.map(lambda k: http_head(key(k)), todo)):
+            for k, (ok, status) in zip(todo, ex.map(lambda k: _gem_observed_head(key(k)), todo)):
+                s._discovery_counts[status] = s._discovery_counts.get(status, 0) + 1
                 if ok: s._pos.add((run, k))
         st = sorted(k for (r, k) in s._pos if r == run); s._steps = {k: 1 for k in st}
+        s._discovery_counts['verified_leads']=len(st)
         return [dict(reference_time=run.strftime('%Y-%m-%dT%H:%M:%SZ'), valid_times=[(run + timedelta(hours=k)).strftime('%Y-%m-%dT%H:%M') for k in st], completed=bool(st) and max(st) >= 240)]
     def exists(s, run, vt):
         k = int(round((vt - run).total_seconds() / 3600))
@@ -1384,17 +1418,29 @@ def slp_clim_at(R, d):
 
 # ---------------------------------------------------------------- پردازش یک اجرای یک مدل
 SFC_VARS = {'precipitation', 'snowfall_water_equivalent', 'temperature_2m', 'temperature_2m_max', 'temperature_2m_min', 'relative_humidity_2m'}
+def gem_native_admission_reason(st, source):
+    if st.model != 'gem': return 'not GEM'
+    if not isinstance(source, MscGemSource): return 'not official GEM source'
+    if source.bad: return 'official grid marked bad'
+    if getattr(source, '_run', None) != st.run:
+        actual=getattr(source,'_run',None)
+        return 'official reference time differs: expected '+st.run.strftime('%Y%m%d%H')+', actual '+(actual.strftime('%Y%m%d%H') if isinstance(actual,datetime) else 'unknown')
+    if not source._dir: return 'official directory absent'
+    if not source._dir.startswith(MscGemSource.ROOT) or '/WXO-DD/model_gdps/15km/' not in source._dir: return 'official directory contract differs'
+    main=st.srcs.get('main')
+    if main is None: return 'ordinary grid absent'
+    keys=('lo0','la0','dx','dy','i0','i1','j0','j1')
+    different = [k for k in keys if getattr(source,k,None)!=getattr(main,k,None)]
+    if different: return 'grid fields differ: ' + ','.join(different)
+    if not getattr(source,'_steps',None):
+        counts=getattr(source,'_discovery_counts',{})
+        return 'no verified official leads: '+','.join(f'{k}={v}' for k,v in sorted(counts.items()))
+    return None
+
 def gem_bind_native_source(st, source):
     """Admit exact-run official GEM on the same numerical grid, never swap the rain source."""
-    if st.model!='gem' or not isinstance(source,MscGemSource): return False
-    if source.bad or getattr(source,'_run',None)!=st.run or not source._dir: return False
-    if not source._dir.startswith(MscGemSource.ROOT) or '/WXO-DD/model_gdps/15km/' not in source._dir: return False
-    main=st.srcs.get('main')
-    keys=('lo0','la0','dx','dy','i0','i1','j0','j1')
-    if main is None or any(getattr(source,k,None)!=getattr(main,k,None) for k in keys): return False
-    # Existing data are immutable and validated by decoder; replacing only the discovery
-    # object refreshes _steps/_pos without invalidating already verified endpoint pairs.
-    if not getattr(source,'_steps',None): return False
+    reason=gem_native_admission_reason(st,source)
+    if reason is not None: return False
     st.gem_snow_src=source
     return True
 
@@ -1610,17 +1656,27 @@ class Engine:
     def src(s, dom):
         return MockSource(dom) if s.a.mock else S3Source(dom, s.fs)
     def pick_dom(s, mkey):
-        if mkey == 'gem': s._gem_discovered_candidate = None
+        if mkey == 'gem':
+            s._gem_discovered_candidate = None
+            s._gem_discovery_reason = ('official discovery disabled: configuration' if not OFFICIAL else 'official discovery disabled: circuit open' if not OFFICIAL_ON[0] else 'no official metadata')
         for d in MODELS[mkey]['dom']:
             S = s.src(d); r = S.runs()
             if OFFICIAL and OFFICIAL_ON[0] and not s.a.mock and d in OFFICIAL_SRC:      # r127: اول منبع رسمی؛ اگر Open-Meteo ران تازه‌تری دارد یا منبع رسمی خطا دهد، همان Open-Meteo
                 try:
                     O = OFFICIAL_SRC[d](d, s.fs); ro = O.runs()
-                    if mkey == 'gem' and ro and not O.bad: s._gem_discovered_candidate = O
+                    if mkey == 'gem':
+                        if ro and not O.bad: s._gem_discovered_candidate = O
+                        else:
+                            counts=getattr(O,'_discovery_counts',{})
+                            s._gem_discovery_reason=('official metadata absent: '+','.join(f'{k}={v}' for k,v in sorted(counts.items()))) if not O.bad else 'official grid marked bad'
                     if ro and not O.bad and (not r or max(j['reference_time'][:13] for j in ro) >= max(j['reference_time'][:13] for j in r)):
                         if (mkey, 'off') not in _OFF_SEEN: _OFF_SEEN.add((mkey, 'off')); log(f'{MODELS[mkey]["name"]}: منبع رسمی ({type(O).__name__}) فعال شد')
                         return O, ro
-                except Exception as e: log(f'  منبع رسمی {d}: {type(e).__name__}: {e}')
+                except Exception as e:
+                    if mkey == 'gem':
+                        s._gem_discovery_reason='official discovery exception'
+                        gem_runtime.native_admission_log('unknown','discover',s._gem_discovery_reason)
+                    else: log(f'  منبع رسمی {d}: {type(e).__name__}: {e}')
             if r: return S, r
         return None, []
     def tick(s, mkey):
@@ -1720,6 +1776,7 @@ class Engine:
             # Refresh the native ECCC candidate without changing the ordinary main source.
             candidate = getattr(s, '_gem_discovered_candidate', None) or S
             gem_bind_native_source(st, candidate)
+            st.gem_snow_admission_reason=(gem_native_admission_reason(st,candidate) if getattr(s,'_gem_discovered_candidate',None) is not None or isinstance(candidate,MscGemSource) else getattr(s,'_gem_discovery_reason','no official metadata'))
         if strict_run:
             # Native accumulation endpoints are independent of ordinary history.
             # Publish the earliest 24h trial before ordinary steps/flush can consume the job.

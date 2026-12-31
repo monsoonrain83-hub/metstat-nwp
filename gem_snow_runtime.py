@@ -3,7 +3,7 @@ Uses immutable reviewed browser bank. Production integration must pin exact
 reader/geo/extra revisions and activate only after host and UI are ready.
 """
 from __future__ import annotations
-import base64,hashlib,json,os,re,time
+import base64,hashlib,json,os,re,time,queue,sys,threading
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -11,6 +11,74 @@ from dataclasses import dataclass
 from gem_pending_contract import Product
 from gem_snow_atomic_client import AtomicSnowClient,CAPABILITY
 from gem_snow_render_job import build
+
+# Optional telemetry only. One bounded per-process worker; never waits on the
+# output sink from a model thread. Raw writes avoid BufferedWriter shutdown
+# locks when the CI pipe is blocked. No global stdout flags or handlers change.
+_NATIVE_DIAG_QUEUE=queue.Queue(maxsize=32)
+_NATIVE_DIAG_START=threading.Lock()
+_NATIVE_DIAG_STARTED=False
+_NATIVE_DIAG_FIXED=frozenset((
+    'native exact-run/grid unavailable','not GEM','not official GEM source',
+    'official grid marked bad','official directory absent',
+    'official directory contract differs','ordinary grid absent',
+    'official discovery disabled: configuration','official discovery disabled: circuit open',
+    'official discovery exception','no official metadata','official metadata absent:','no verified official leads:'))
+_NATIVE_DIAG_COUNT=re.compile(r'(?:list|head)_http_(?:200|401|403|404|429|[1-5]xx|invalid)|(?:list|head)_exception|list_empty|cycle_dirs|lead_dirs|run_identity_absent|verified_leads')
+_NATIVE_DIAG_FIELDS=frozenset(('lo0','la0','dx','dy','i0','i1','j0','j1'))
+
+def native_reason_safe(reason):
+    # Only fixed reason vocabulary and bounded numeric evidence can be logged.
+    # URLs, arbitrary exception messages, credentials and unknown keys drop.
+    fallback='native exact-run/grid unavailable'
+    if type(reason) is not str or len(reason)>400:return fallback
+    if reason in _NATIVE_DIAG_FIXED:return reason
+    for prefix in ('official metadata absent: ','no verified official leads: '):
+        if reason.startswith(prefix):
+            data=reason[len(prefix):]
+            if not data:return prefix.rstrip()
+            keys=set()
+            for item in data.split(','):
+                key,sep,value=item.partition('=')
+                if not sep or key in keys or not _NATIVE_DIAG_COUNT.fullmatch(key) or not re.fullmatch(r'[0-9]{1,10}',value):return fallback
+                keys.add(key)
+            return reason
+    if reason.startswith('grid fields differ: '):
+        fields=reason[20:].split(',')
+        if fields and len(fields)==len(set(fields)) and set(fields)<=_NATIVE_DIAG_FIELDS:return reason
+    if re.fullmatch(r'official reference time differs: expected [0-9]{10}, actual (?:[0-9]{10}|unknown)',reason):return reason
+    return fallback
+
+def _native_diag_raw_write(data):
+    # No calls to print/flush/log callback, no retry of a short/broken write.
+    os.write(sys.stdout.fileno(),data)
+
+def _native_diag_worker():
+    while True:
+        data=_NATIVE_DIAG_QUEUE.get()
+        try:_native_diag_raw_write(data)
+        except Exception:pass
+        finally:_NATIVE_DIAG_QUEUE.task_done()
+
+def native_admission_log(run,phase,reason):
+    global _NATIVE_DIAG_STARTED
+    try:
+        run=run if isinstance(run,str) and re.fullmatch(r'[0-9]{10}|unknown',run) else 'unknown'
+        phase=phase if phase in ('early','after','discover') else 'discover'
+        reason=native_reason_safe(reason)
+        stamp=time.strftime('%H:%M:%S ',time.gmtime())
+        data=(f'{stamp}  GEM snow {run} [{phase}]: native unavailable: {reason}\n').encode('ascii')
+        if len(data)>512:return
+        if not _NATIVE_DIAG_STARTED:
+            if not _NATIVE_DIAG_START.acquire(blocking=False):return
+            try:
+                if not _NATIVE_DIAG_STARTED:
+                    # Mark attempted before start; a failure disables only telemetry.
+                    _NATIVE_DIAG_STARTED=True
+                    threading.Thread(target=_native_diag_worker,name='gem-native-diagnostic',daemon=True).start()
+            finally:_NATIVE_DIAG_START.release()
+        _NATIVE_DIAG_QUEUE.put_nowait(data)
+    except Exception:pass
 
 def active(run,env=None):
     v=(os.environ if env is None else env).get('NWP_GEM_SNOW_ATOMIC_FROM','')
@@ -193,7 +261,13 @@ def tick(module,eng,st,shard,log,*,phase,limit=4,budget_s=25):
             st.gem_snow_diag=(code,now)
     native=getattr(st,'gem_snow_src',None)
     if native is None or not module.gem_bind_native_source(st,native):
-        diag('native exact-run/grid unavailable');return 0,False
+        reason=native_reason_safe((module.gem_native_admission_reason(st,native) if native is not None else getattr(st,'gem_snow_admission_reason',None)) or 'native exact-run/grid unavailable')
+        code='native unavailable: '+reason
+        prior=getattr(st,'gem_snow_diag',None)
+        if prior is None or prior[0]!=code or now-prior[1]>=300:
+            st.gem_snow_diag=(code,now)
+            native_admission_log(run,phase,reason)
+        return 0,False
     if CAPABILITY not in eng.up.gem_caps:
         diag('host atomic capability missing');return 0,False
     rt=getattr(st,'gem_atomic_runtime',None)
