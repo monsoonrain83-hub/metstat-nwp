@@ -27,7 +27,7 @@ import dem150_candidate as dem150
 import dem150_regional_v2 as dem150v2
 import terrain_me_client as terrain_me
 import gem_snow_runtime as gem_runtime
-from gem_snow_atomic_client import AtomicSnowClient, CAPABILITY as GEM_ATOMIC_CAP
+from gem_snow_atomic_client import AtomicSnowClient, CapacityHold, CAPABILITY as GEM_ATOMIC_CAP
 styles.SC.update(secondary.SECSC)
 
 UTC = timezone.utc
@@ -1576,7 +1576,9 @@ class Uploader:
                     prior[code]=now+300;s.gem_transport_diag=prior
                     # Only action and status, never body, credentials or signed URLs.
                     log(f'  GEM snow transport {action}: HTTP {r.status_code}')
+            if r.status_code == 507:raise CapacityHold()
             return j if isinstance(j,dict) else None
+        except CapacityHold:raise
         except Exception as e:
             code=(action,type(e).__name__);prior=getattr(s,'gem_transport_diag',{});now=time.monotonic()
             if now>=prior.get(code,0):

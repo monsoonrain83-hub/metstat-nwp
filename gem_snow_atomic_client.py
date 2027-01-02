@@ -13,6 +13,9 @@ CAPABILITY='gem-snow-atomic-v1'
 STATUS='gemSnowStatus'
 COMMIT='gemSnowCommit'
 
+class CapacityHold(Exception):
+    """Typed HTTP 507 from the exact GEM transaction transport."""
+
 def digest(data:bytes)->str:return hashlib.sha256(data).hexdigest()
 
 @dataclass(frozen=True)
@@ -53,9 +56,10 @@ class VerifiedPublication:
 class AtomicSnowClient:
     def __init__(self,call:Callable,capabilities,*,attempt_limit=3):
         if type(attempt_limit) is not int or not 1<=attempt_limit<=5:raise ValueError('bounded attempts')
-        self.call=call;self.cap=CAPABILITY in (capabilities or []);self.limit=attempt_limit;self.last_reason='not attempted'
+        self.call=call;self.cap=CAPABILITY in (capabilities or []);self.limit=attempt_limit;self.last_reason='not attempted';self.capacity_hold=False
     def _status(self,p):
         try:r=self.call(STATUS,js=p.selector)
+        except CapacityHold:self.capacity_hold=True;self.last_reason='capacity hold';return None
         except Exception:self.last_reason='status transport';return None
         if not isinstance(r,dict) or r.get('ok') is not True or not is_sha(r.get('state_sha256')):self.last_reason='status not acknowledged';return None
         if any(r.get(k)!=v for k,v in p.selector.items() if k!='model') or r.get('valid')!=p.product.valid:self.last_reason='status identity';return None
@@ -70,7 +74,7 @@ class AtomicSnowClient:
         until authoritative status was fetched; absent status cannot authorize put.
         Caller schedules bounded later retry instead of stepping cumulative state.
         """
-        self.last_reason='unverified'
+        self.last_reason='unverified';self.capacity_hold=False
         if not self.cap or (expected_existing_sv is not None and not is_sha(expected_existing_sv)):self.last_reason='capability or expected version';return None
         for i in range(self.limit):
             old=self._status(p)
@@ -91,12 +95,14 @@ class AtomicSnowClient:
             if p.value is not None:
                 d['value_sha256']=p.hashes[p.product.paths[1]];f['value']=(p.product.paths[1].split('/')[-1],p.value,'image/webp')
             try:r=self.call(COMMIT,data=d,files=f)
+            except CapacityHold:r=None;self.capacity_hold=True
             except Exception:r=None
             # Never trust an ACK in isolation. An independent exact readback follows
             # success, conflict or lost reply. This also prevents a retry after commit.
             new=self._status(p)
             verified=self._verify_status(p,new,not isinstance(r,dict) or r.get('ok') is not True)
             if verified:return verified
+            if self.capacity_hold:self.last_reason='capacity hold';return None
             if new is None:return None
             if new.get('sv')==p.sv:self.last_reason='committed version unverified';return None
             # Unacknowledged or invalid ACK with stable state: yield to outer bounded

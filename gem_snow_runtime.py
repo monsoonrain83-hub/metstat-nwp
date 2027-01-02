@@ -132,16 +132,27 @@ class Runtime:
                 w.state='pending';w.attempts=0
             if w.state!='pending':continue
             limit-=1;w.attempts+=1
-            reason='native/render withheld'
+            reason='native/render withheld';capacity_hold=False
             try:
                 payload=build(self.module,self.eng,self.st,self.eng.regions[key.region],key,id_pts=self.points,crc=self.crc)
                 receipt=self.client.publish(payload) if payload is not None else None
-                if payload is not None and receipt is None: reason='atomic '+getattr(self.client,'last_reason','unverified')
+                if payload is not None:
+                    capacity_hold=getattr(self.client,'capacity_hold',False) is True
+                    if receipt is None: reason='atomic '+getattr(self.client,'last_reason','unverified')
             except Exception as e:
                 receipt=None;reason='exception '+type(e).__name__
             if receipt is not None:
                 w.state='verified';w.verified_version=receipt.sv;self.st.have.add(key.paths[0]);progress+=1
                 if report: report(key,w,'verified '+receipt.sv[:12])
+                if capacity_hold:
+                    self.blocked_until=self.clock()+600
+                    break
+            elif capacity_hold:
+                # Quota denial is not a defective frame. Preserve the retry budget.
+                w.attempts-=1;w.reason='atomic capacity hold';w.due=self.clock()+600
+                self.blocked_until=w.due
+                if report:report(key,w,w.reason)
+                break
             else:
                 w.reason=reason
                 transient=reason in ('atomic status transport','atomic status not acknowledged','atomic commit not reconciled','atomic CAS attempt limit','atomic committed version unverified')
